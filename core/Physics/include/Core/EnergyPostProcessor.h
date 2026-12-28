@@ -29,6 +29,16 @@ public:
     FieldState energy_surface;    // densite de surface AT-type (Gc/kappa), fracture
     FieldState energy_bulk;       // somme gradient+elastic+landau+electric
 
+private:
+    Eigen::VectorXd m_num_U;
+    Eigen::VectorXd m_num_W;
+    Eigen::VectorXd m_num_chi;
+    Eigen::VectorXd m_num_elec;
+    Eigen::VectorXd m_num_surf;
+    Eigen::VectorXd m_weight;
+
+public:
+
     void register_fields(PhysicsState& state) override {
         state.fields["energy_gradient"] = &energy_gradient.current;
         state.fields["energy_elastic"]  = &energy_elastic.current;
@@ -73,18 +83,19 @@ public:
         // résolu depuis MaterialManager) pour refléter la ténacité propre
         // à chaque phase du composite.
 
-        // ETAPE NUMA : Allocation pure puis initialisation en parallèle
-        Eigen::VectorXd num_U(n_nodes);
-        Eigen::VectorXd num_W(n_nodes);
-        Eigen::VectorXd num_chi(n_nodes);
-        Eigen::VectorXd num_elec(n_nodes);
-        Eigen::VectorXd num_surf(n_nodes);
-        Eigen::VectorXd weight(n_nodes);
+        if (m_num_U.size() != n_nodes) {
+            m_num_U.resize(n_nodes);
+            m_num_W.resize(n_nodes);
+            m_num_chi.resize(n_nodes);
+            m_num_elec.resize(n_nodes);
+            m_num_surf.resize(n_nodes);
+            m_weight.resize(n_nodes);
+        }
 
         #pragma omp parallel for schedule(static)
         for (int n = 0; n < n_nodes; ++n) {
-            num_U(n) = 0.0; num_W(n) = 0.0; num_chi(n) = 0.0; 
-            num_elec(n) = 0.0; num_surf(n) = 0.0; weight(n) = 0.0;
+            m_num_U(n) = 0.0; m_num_W(n) = 0.0; m_num_chi(n) = 0.0; 
+            m_num_elec(n) = 0.0; m_num_surf(n) = 0.0; m_weight(n) = 0.0;
         }
 
         const auto& color_groups = mesh.get_color_groups();
@@ -92,13 +103,13 @@ public:
         // ETAPE PARALLÉLISATION : Sans atomiques grâce aux couleurs
         #pragma omp parallel
         {
-            Eigen::RowVectorXd N(8);
-            Eigen::MatrixXd grad_N(2, 8);
+            Eigen::Matrix<double, 1, 8> N;
+            Eigen::Matrix<double, 2, 8> grad_N;
 
             for (size_t c = 0; c < color_groups.size(); ++c) {
                 const auto& group = color_groups[c];
 
-                #pragma omp for schedule(guided)
+                #pragma omp for schedule(static)
                 for (size_t idx = 0; idx < group.size(); ++idx) {
                     int e = group[idx];
                     
@@ -160,12 +171,12 @@ public:
                         for (int i = 0; i < n_local; ++i) {
                             const int g_idx = mesh.get_node_index(e, i);
                             const double w = N(i) * dV;
-                            num_U(g_idx) += U_density * w;
-                            num_W(g_idx) += W_density * w;
-                            num_chi(g_idx) += chi_density * w;
-                            num_elec(g_idx) += elec_density * w;
-                            num_surf(g_idx) += surf_density * w;
-                            weight(g_idx) += w;
+                            m_num_U(g_idx) += U_density * w;
+                            m_num_W(g_idx) += W_density * w;
+                            m_num_chi(g_idx) += chi_density * w;
+                            m_num_elec(g_idx) += elec_density * w;
+                            m_num_surf(g_idx) += surf_density * w;
+                            m_weight(g_idx) += w;
                         }
                     });
                 }
@@ -175,12 +186,12 @@ public:
         // Parallélisation de la division finale et du vrac (bulk)
         #pragma omp parallel for schedule(static)
         for (int n = 0; n < n_nodes; ++n) {
-            const double w = weight(n);
-            energy_gradient.current(n) = (w > 1e-14) ? num_U(n) / w : 0.0;
-            energy_elastic.current(n)  = (w > 1e-14) ? num_W(n) / w : 0.0;
-            energy_landau.current(n)   = (w > 1e-14) ? num_chi(n) / w : 0.0;
-            energy_electric.current(n) = (w > 1e-14) ? num_elec(n) / w : 0.0;
-            energy_surface.current(n)  = (w > 1e-14) ? num_surf(n) / w : 0.0;
+            const double w = m_weight(n);
+            energy_gradient.current(n) = (w > 1e-14) ? m_num_U(n) / w : 0.0;
+            energy_elastic.current(n)  = (w > 1e-14) ? m_num_W(n) / w : 0.0;
+            energy_landau.current(n)   = (w > 1e-14) ? m_num_chi(n) / w : 0.0;
+            energy_electric.current(n) = (w > 1e-14) ? m_num_elec(n) / w : 0.0;
+            energy_surface.current(n)  = (w > 1e-14) ? m_num_surf(n) / w : 0.0;
             
             energy_bulk.current(n) = energy_gradient.current(n) + energy_elastic.current(n)
                                     + energy_landau.current(n) + energy_electric.current(n);

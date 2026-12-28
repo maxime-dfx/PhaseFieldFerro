@@ -236,5 +236,13 @@ TEST_CASE("FractureEquation : DIAGNOSTIC - relaxation TDGL de v sur plusieurs it
 
     CHECK_TRUE(v_new >= 0.0 && v_new <= 1.0);
     CHECK_TRUE(chute_pourcent > 5.0);
-    CHECK_TRUE(chute_pourcent > 5.0);
+}
+
+TEST_CASE("FractureEquation : needs_matrix_update retourne toujours true (K_dam depend de H_drive)") {
+    FractureEquation eq;
+    PhysicsState state;
+    state.time = 0.03;
+    CHECK_TRUE(eq.needs_matrix_update(state));
+    // Meme pas de temps, iteration Picard suivante : K_dam doit encore etre reassemblee.
+    CHECK_TRUE(eq.needs_matrix_update(state));
 }

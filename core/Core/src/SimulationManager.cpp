@@ -55,16 +55,22 @@ void SimulationManager::initialize_physics() {
         Logger::info("Microstructure polycristalline exportée : ", run_output_dir, "/grains.vtk");
     }
 
+    physics_manager.save_previous_state();
     io_manager.extract_and_save_results(0.0, 0, physics_manager, m_polycrystal);
     Logger::info("Initialization phase complete.");
 }
 
 // =========================================================================
-// BOUCLE TEMPORELLE - pas de temps FIXE (Algorithm 1, Abdollahi & Arias 2011)
-// n = 100 increments de charge, Delta t^n = 3e-2, sans rollback ni
-// adaptation de dt. La robustesse pres du saut instable de propagation est
-// geree par la boucle de Picard interne (tolerance / max_iter dans
-// PhysicsManager::compute_one_step_physics), pas par une reduction du pas de charge.
+// BOUCLE TEMPORELLE
+// Supporte :
+// 1. Mode Fixe (par defaut, compatible papier Abdollahi & Arias 2011) :
+//    Delta t = cte, sans rollback ni cutback.
+// 2. Mode Adaptatif avec Rollback (adaptive_dt = true) :
+//    - Sauvegarde d'etat avant chaque pas.
+//    - Rejet du pas et division de dt (cutback) en cas de non-convergence Picard
+//      ou d'echec de resolution lineaire.
+//    - Restauration fidele de l'etat (rollback) et nouvelle tentative.
+//    - Croissance controlee de dt lors des convergences rapides.
 // =========================================================================
 void SimulationManager::run() {
     PROFILE_ZONE_NC("SimulationManager::run", PROFILE_COLOR_SEQUENTIAL);
@@ -76,23 +82,68 @@ void SimulationManager::run() {
     while (!time_manager.is_finished()) {
         PROFILE_FRAME_MARK_N("TimeStep");
         PROFILE_ZONE_NC("SimulationManager::run::step", PROFILE_COLOR_SEQUENTIAL);
-        double next_time = time_manager.get_time() + time_manager.get_dt();
-        Logger::debug("==== [SimulationManager] debut etape n=", time_manager.get_step(),
-                       " t=", time_manager.get_time(),
-                       " -> next_time=", next_time,
-                       " dt_load=", time_manager.get_dt(), " ====");
-        int iters = physics_manager.compute_one_step_physics(next_time, time_manager.get_dt());
-        Logger::debug("==== [SimulationManager] fin etape n=", time_manager.get_step(),
-                       " : compute_one_step_physics a retourne ", iters,
-                       " (>=0 : converge en 'iters' iterations Picard ; -1 : max_iter atteint sans convergence ; -2 : echec de resolution lineaire) ====");
+        
+        int iters = -1;
+        double dt_used = time_manager.get_dt();
 
-        if (iters < 0) {
-            Logger::warning("Non-convergence a t=", next_time,
-                             " : etat non stabilise conserve, la charge avance quand meme.");
+        if (time_manager.is_adaptive()) {
+            physics_manager.save_previous_state();
+            
+            bool step_converged = false;
+            int cutbacks = 0;
+            double dt_attempt = time_manager.get_target_dt();
+
+            while (!step_converged) {
+                double next_time = time_manager.get_time() + dt_attempt;
+                Logger::debug("==== [SimulationManager] tentative etape n=", time_manager.get_step(),
+                               " t=", time_manager.get_time(),
+                               " -> next_time=", next_time,
+                               " dt_attempt=", dt_attempt, " ====");
+
+                iters = physics_manager.compute_one_step_physics(next_time, dt_attempt);
+
+                if (iters >= 0) {
+                    step_converged = true;
+                    dt_used = dt_attempt;
+                    time_manager.notify_step_success(iters);
+                } else {
+                    cutbacks++;
+                    Logger::warning("Non-convergence Picard a t=", next_time,
+                                    " (code ", iters, "). Rollback et reduction de dt (cutback ",
+                                    cutbacks, "/", time_manager.get_max_cutbacks(), ").");
+                    
+                    physics_manager.restore_previous_state();
+
+                    if (cutbacks >= time_manager.get_max_cutbacks() || !time_manager.can_reduce_dt(dt_attempt)) {
+                        Logger::error("Echec critique de convergence a t=", time_manager.get_time(),
+                                      " apres ", cutbacks, " reductions. Pas de temps minimal atteint (dt=",
+                                      dt_attempt, ", dt_min=", time_manager.get_dt_min(), ").");
+                        throw std::runtime_error("Echec de convergence dans le schema temporel adaptatif.");
+                    }
+
+                    dt_attempt = time_manager.compute_reduced_dt(dt_attempt);
+                }
+            }
+        } else {
+            double next_time = time_manager.get_time() + time_manager.get_dt();
+            Logger::debug("==== [SimulationManager] debut etape n=", time_manager.get_step(),
+                           " t=", time_manager.get_time(),
+                           " -> next_time=", next_time,
+                           " dt_load=", time_manager.get_dt(), " ====");
+            iters = physics_manager.compute_one_step_physics(next_time, time_manager.get_dt());
+            Logger::debug("==== [SimulationManager] fin etape n=", time_manager.get_step(),
+                           " : compute_one_step_physics a retourne ", iters,
+                           " (>=0 : converge en 'iters' iterations Picard ; -1 : max_iter atteint sans convergence ; -2 : echec de resolution lineaire) ====");
+
+            if (iters < 0) {
+                Logger::warning("Non-convergence a t=", next_time,
+                                 " : etat non stabilise conserve, la charge avance quand meme.");
+            }
+            dt_used = time_manager.get_dt();
         }
 
         physics_manager.update_physics_history();
-        time_manager.advance_step();
+        time_manager.advance_step(dt_used);
 
         PROFILE_ZONE_NC("SimulationManager::run::save_results_call", PROFILE_COLOR_SEQUENTIAL);
         io_manager.extract_and_save_results(

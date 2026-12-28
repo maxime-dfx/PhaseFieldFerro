@@ -154,3 +154,36 @@ TEST_CASE("SystemAssembler : une CL Dirichlet impose value via penalite (diagona
     CHECK_NEAR(K_dense(3, 3), 1.0, 1e-12);
     CHECK_NEAR(F_global(3), 1.0, 1e-12);
 }
+
+TEST_CASE("SystemAssembler : assemblage RHS seul (assemble_matrix=false) conserve K_global et produit le bon F_global") {
+    Mesh mesh = make_two_element_mesh();
+    ConstantIdentityEquation eq;
+    PhysicsState state;
+    std::vector<long> csr_mapping;
+    std::vector<FlattenedBC> bcs = { {0, 2.5, true} };
+
+    Eigen::SparseMatrix<double> K_global;
+    Eigen::VectorXd F_full;
+    double cached_max_diag = 0.0;
+
+    // Premier assemblage complet (triplets)
+    SystemAssembler::assemble(mesh.get_num_elements(), mesh.get_num_nodes(), true,
+                            K_global, F_full, csr_mapping, eq, bcs, state, mesh,
+                            true, &cached_max_diag);
+
+    Eigen::MatrixXd K_before = Eigen::MatrixXd(K_global);
+    Eigen::VectorXd F_rhs_only;
+
+    // Deuxieme assemblage : assemble_matrix = false (RHS seul)
+    SystemAssembler::assemble(mesh.get_num_elements(), mesh.get_num_nodes(), false,
+                            K_global, F_rhs_only, csr_mapping, eq, bcs, state, mesh,
+                            false, &cached_max_diag);
+
+    Eigen::MatrixXd K_after = Eigen::MatrixXd(K_global);
+
+    // K_global doit etre rigoureusement identique bit-a-bit (non modifiee)
+    CHECK_TRUE((K_before - K_after).cwiseAbs().maxCoeff() < 1e-15);
+
+    // F_global calcule par le chemin rapide RHS seul doit etre rigoureusement egal a F_full
+    CHECK_NEAR((F_full - F_rhs_only).cwiseAbs().maxCoeff(), 0.0, 1e-12);
+}

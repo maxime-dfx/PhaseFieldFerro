@@ -1,0 +1,71 @@
+# ==============================================================================
+# PhaseFieldFerro - .gitignore
+# ==============================================================================
+
+# Compilation & Build artifacts
+*.d
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dylib
+*.dll
+*.exe
+*.out
+*.app
+
+# CMake & Ninja
+build/
+build-*/
+build_*/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+cmake_install.cmake
+CTestTestfile.cmake
+Makefile
+build.ninja
+.ninja_deps
+.ninja_log
+compile_commands.json
+install_manifest.txt
+Testing/
+
+# Simulation outputs, benchmarks & archives
+output/
+output-*/
+results/run_*/
+paper_experiments_output/
+_Archives_Versions/
+*.vtk
+*.vtu
+*.csv
+*.log
+*.tar.xz
+*.tar.zst
+*.zip
+*.bundle
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Profiling & Diagnostics
+*.tracy
+tracy_server/
+
+# Editors & IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.suo
+*.user
+*.userosv
+*.sln
+*.vcxproj
+*.vcxproj.filters

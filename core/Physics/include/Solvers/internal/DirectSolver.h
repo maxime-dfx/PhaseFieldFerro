@@ -5,13 +5,15 @@
 // Solveur direct : PARDISO (MKL) si USE_PARDISO est defini, sinon
 // SimplicialLDLT d'Eigen.
 
-#include "Physics/include/Core/PhysicsConcepts.h"
+#include "Physics/include/Solvers/ISolver.h"
 #include "Utils/include/Logger.h"
 #include "Utils/include/Profiling.h"
 
 #ifdef USE_PARDISO
 #include <Eigen/PardisoSupport>
 #include <mkl.h>
+#elif defined(EIGEN_USE_CHOLMOD)
+#include <Eigen/CholmodSupport>
 #endif
 
 template <typename ModuleTag>
@@ -19,6 +21,8 @@ class DirectSolver : public ISolver {
 private:
 #ifdef USE_PARDISO
     Eigen::PardisoLDLT<Eigen::SparseMatrix<double>> m_direct;
+#elif defined(EIGEN_USE_CHOLMOD)
+    Eigen::CholmodSupernodalLLT<Eigen::SparseMatrix<double>> m_direct;
 #else
     Eigen::SimplicialLDLT<Eigen::SparseMatrix<double>> m_direct;
 #endif
@@ -40,10 +44,10 @@ public:
         // iparm[24] : active le solve forward/backward parallele.
         m_direct.pardisoParameterArray()[24] = 1;
 
-        // iparm[26] (msglvl) : affiche les stats natives PARDISO (threads,
-        // taille systeme, nnz, temps par phase) sur stdout a chaque appel.
-        // A retirer une fois le diagnostic termine, ca spam la sortie.
-        m_direct.pardisoParameterArray()[26] = 1;
+        // iparm[26] (msglvl) : desactive par defaut (mettre a 1 uniquement pour debug).
+        m_direct.pardisoParameterArray()[26] = 0;
+#elif defined(EIGEN_USE_CHOLMOD)
+        Logger::info("Using CHOLMOD Supernodal LLT direct solver");
 #else
         Logger::info("Using Eigen direct solver");
 #endif

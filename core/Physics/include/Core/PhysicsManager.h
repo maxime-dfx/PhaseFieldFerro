@@ -35,6 +35,8 @@ public:
 
     int compute_one_step_physics(double time, double dt);
     void update_physics_history();
+    void save_previous_state();
+    void restore_previous_state();
     SystemMetrics compute_system_metrics() const {
         m_energy_post.compute(m_current_state, mesh);
         return m_metrics_calculator.compute(m_current_state, m_last_step_had_solve_failure);

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # --- Configuration des chemins ---
-PROJECT_ROOT = Path(__file__).resolve().parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASE_CONFIG = PROJECT_ROOT / "input" / "config.toml"
 OUTPUT_ROOT = PROJECT_ROOT / "paper_experiments_output"
 EXECUTABLE = PROJECT_ROOT / "build_pardiso_petsc" / "PhaseFieldFerro"
@@ -64,10 +64,10 @@ def generate_config(base_text: str, exp: Experiment, output_dir: Path) -> str:
     text = re.sub(r'(?m)^(mode\s*=\s*")[^"]*(")', 
                   repl=lambda m: f'{m.group(1)}{exp.fracture_mode}{m.group(2)}', string=text)
                   
-    # 3. Activation/Désactivation de la polarisation
-    pol_state = "false" if exp.freeze_polarization else "true"
-    text = re.sub(r'(?m)^(enable_polarization\s*=\s*)\w+', 
-                  repl=lambda m: f'{m.group(1)}{pol_state}', string=text)
+    # 3. Activation/Gel de la polarisation (Abdollahi & Arias Sec. 3.2: p = p_init gelée)
+    freeze_state = "true" if exp.freeze_polarization else "false"
+    text = re.sub(r'(?m)^(\s*freeze_polarization\s*=\s*)\w+',
+                  repl=lambda m: f'{m.group(1)}{freeze_state}', string=text)
                   
     # 4. Modification ROBUSTE de la tension V sur le bord droit
     voltage_str = f"{exp.get_voltage(lx):.10g}"
@@ -75,13 +75,23 @@ def generate_config(base_text: str, exp: Experiment, output_dir: Path) -> str:
     # On découpe le fichier TOML en blocs à chaque [[boundary_rule]]
     blocks = text.split("[[boundary_rule]]")
     
-    # On cherche le bloc qui gère "phi" sur le bord "right"
+    # On cherche le bloc qui gère "phi" sur le bord "right" (tolérant aux espaces d'alignement)
+    replaced = False
     for i in range(1, len(blocks)):
-        if 'field = "phi"' in blocks[i] and 'edge_name = "right"' in blocks[i]:
-            # On remplace uniquement la ligne "val = ..." dans CE bloc spécifique
-            blocks[i] = re.sub(r'(?m)^(val\s*=\s*)([\-0-9.eE]+)', 
-                               repl=lambda m: f"{m.group(1)}{voltage_str}", string=blocks[i])
-            break # On a trouvé et modifié le bon bloc, on s'arrête
+        if (re.search(r'(?m)^\s*field\s*=\s*"phi"', blocks[i])
+                and re.search(r'(?m)^\s*edge_name\s*=\s*"right"', blocks[i])):
+            new_block, n_sub = re.subn(
+                r'(?m)^(\s*val\s*=\s*)([\-0-9.eE]+)',
+                repl=lambda m: f"{m.group(1)}{voltage_str}",
+                string=blocks[i],
+            )
+            if n_sub != 1:
+                raise RuntimeError(f"Expected 1 'val =' replacement in right phi block, got {n_sub}")
+            blocks[i] = new_block
+            replaced = True
+            break
+    if not replaced:
+        raise RuntimeError("Could not find [[boundary_rule]] for field='phi' on edge_name='right'!")
             
     # On recompose le fichier complet
     text = "[[boundary_rule]]".join(blocks)

@@ -13,9 +13,8 @@
 //
 // NOTE DE LAYERING : ElementContext et FlattenedBC vivent dans
 // Assembly/SystemAssembler.h (couche plus bas niveau, n'a besoin que de
-// Mesh.h). ISolver est defini ICI, AVANT l'inclusion de SolverFactory.h,
-// pour que GenericPhysicsModule puisse a la fois definir ISolver et
-// utiliser SolverFactory sans dependance circulaire reelle.
+// Mesh.h). ISolver vit dans Solvers/ISolver.h. GenericPhysicsModule
+// orchestre Equation + Mapper + SolverFactory.
 
 #include <Eigen/Core>
 #include <Eigen/Sparse>
@@ -28,6 +27,7 @@
 #include "Mesh/include/Mesh.h"
 #include "Mesh/include/IDofMap.h"
 #include "Physics/include/Assembly/SystemAssembler.h"
+#include "Physics/include/Solvers/ISolver.h"
 #include "Utils/include/Logger.h"
 #include "Utils/include/Profiling.h"
 
@@ -69,6 +69,20 @@ public:
         Eigen::Ref<Eigen::MatrixXd> K_local,
         Eigen::Ref<Eigen::VectorXd> F_local,
         std::vector<int>& global_dofs) const = 0;
+
+    virtual bool needs_matrix_update(const PhysicsState& state) const {
+        (void)state;
+        return true;
+    }
+
+    virtual bool is_matrix_stale(const PhysicsState& state) const {
+        (void)state;
+        return false;
+    }
+
+    virtual void force_next_matrix_update() const {}
+
+    virtual void reset_matrix_cache() const {}
 };
 
 // =====================================================================
@@ -112,32 +126,20 @@ class IPhysicsModule {
 public:
     virtual ~IPhysicsModule() = default;
     virtual void compute_step(const PhysicsState& state) = 0;
+    virtual void compute_post_processing(const PhysicsState& state) = 0;
     virtual double calculate_error() const = 0;
     virtual bool last_solve_failed() const = 0;
     virtual void save_previous_iteration() = 0;
     virtual void save_previous_state() = 0;
     virtual void restore_previous_state() = 0;
     virtual void update_history() = 0;
+    virtual bool is_matrix_stale(const PhysicsState& state) const = 0;
+    virtual void force_next_matrix_update() = 0;
 
     // Permet au PhysicsManager d'identifier le module.
     virtual std::string get_name() const = 0;
 };
 
-// =====================================================================
-//  ISolver
-//  (defini ICI, AVANT l'include de SolverFactory.h : voir note de layering
-//  en tete de fichier)
-// =====================================================================
-class ISolver {
-public:
-    virtual ~ISolver() = default;
-    virtual void analyze_pattern(Eigen::SparseMatrix<double>& mat) = 0;
-    virtual void factorize(Eigen::SparseMatrix<double>& mat) = 0;
-    virtual Eigen::VectorXd solve(const Eigen::VectorXd& rhs, const Eigen::VectorXd& guess) = 0;
-    virtual bool has_failed() const = 0;
-    virtual int iterations() const = 0;
-    virtual double error() const = 0;
-};
 
 #include "Physics/include/Solvers/SolverFactory.h"
 
@@ -164,6 +166,7 @@ private:
     std::vector<long> m_csr_mapping;
     bool m_is_matrix_allocated = false;
     bool m_last_solve_failed = false;
+    double m_cached_max_diag = 1.0;
 
 public:
     GenericPhysicsModule(const std::string& name, const SolverConfig& solver_cfg, const Mesh& mesh,
@@ -187,31 +190,44 @@ public:
 
         int system_size = m_mapper.get_system_size();
 
-        if (!m_is_matrix_allocated) {
+        bool is_first = !m_is_matrix_allocated;
+        if (is_first) {
             m_K_global.resize(system_size, system_size);
             m_F_global.resize(system_size);
         }
 
         std::vector<FlattenedBC> active_bcs = m_mapper.get_bcs();
 
-        // Appel fortement optimise : SystemAssembler sait exactement ce qu'est m_equation
+        // 1. Preparation des champs (mise en cache des pointeurs, zero hash lookups)
+        m_equation.prepare_step(state);
+
+        bool eq_needs_update = m_equation.needs_matrix_update(state);
+        bool needs_mat_update = is_first || eq_needs_update;
+
+        // Appel fortement optimise : SystemAssembler assemble K et F si needs_mat_update, sinon F uniquement
         SystemAssembler::assemble(
-            m_mesh.get_num_elements(), system_size, !m_is_matrix_allocated,
+            m_mesh.get_num_elements(), system_size, is_first,
             m_K_global, m_F_global, m_csr_mapping,
             m_equation, active_bcs, state,
-            m_mesh
+            m_mesh,
+            needs_mat_update,
+            &m_cached_max_diag
         );
 
-        if (!m_is_matrix_allocated) {
+        m_equation.clear_step();
+
+        if (is_first) {
             m_solver->analyze_pattern(m_K_global);
+            m_is_matrix_allocated = true;
         }
 
-        m_is_matrix_allocated = true;
-
-        m_solver->factorize(m_K_global);
+        if (needs_mat_update) {
+            m_solver->factorize(m_K_global);
+        }
 
         if (m_solver->has_failed()) {
-            Logger::error("[", m_name, "] Echec de la factorisation.");
+            Logger::error("[", m_name, "] Echec de la factorisation : nnz=", m_K_global.nonZeros(),
+                          ", rows=", m_K_global.rows(), ", cols=", m_K_global.cols());
             m_last_solve_failed = true;
             return;
         }
@@ -227,23 +243,30 @@ public:
                            " ||F||=", m_F_global.norm());
             m_mapper.map_solution_to_states(sol);
         } else {
-            Logger::error("[", m_name, "] Echec de la resolution.");
+            Logger::error("[", m_name, "] Echec de la resolution : solver_failed=", m_solver->has_failed(),
+                          ", iters=", m_solver->iterations(), ", err=", m_solver->error(),
+                          ", allFinite=", sol.allFinite(), ", ||F||=", m_F_global.norm(),
+                          ", ||sol||=", sol.norm());
         }
+    }
 
-        {
-            // Sous-zone de post-processing avec traits statiques
-            PROFILE_ZONE_NC(EquationType::ZonePostProcess, EquationType::Color);
-            for (auto& pp : m_post_processors) {
-                pp->compute(state, m_mesh);
-            }
+    void compute_post_processing(const PhysicsState& state) override {
+        PROFILE_ZONE_NC(EquationType::ZonePostProcess, EquationType::Color);
+        for (auto& pp : m_post_processors) {
+            pp->compute(state, m_mesh);
         }
     }
 
     bool last_solve_failed() const override { return m_last_solve_failed; }
     void save_previous_iteration() override { m_mapper.save_previous_iteration(); }
     void save_previous_state() override { m_mapper.save_previous_state(); }
-    void restore_previous_state() override { m_mapper.restore_previous_state(); }
+    void restore_previous_state() override {
+        m_mapper.restore_previous_state();
+        m_equation.reset_matrix_cache();
+    }
     void update_history() override { m_mapper.update_history(); }
+    bool is_matrix_stale(const PhysicsState& state) const override { return m_equation.is_matrix_stale(state); }
+    void force_next_matrix_update() override { m_equation.force_next_matrix_update(); }
     double calculate_error() const override { return m_mapper.calculate_error(); }
     std::string get_name() const override { return m_name; }
 

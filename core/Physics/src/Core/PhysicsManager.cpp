@@ -101,6 +101,9 @@ int PhysicsManager::compute_one_step_physics(double time, double dt) {
                        ") : debut resolution des ", m_active_modules.size(), " modules ----");
         
         for (auto& module : m_active_modules) {
+            if (config.physics_toggle.freeze_polarization && module->get_name() == "Polarization") {
+                continue;
+            }
             module->compute_step(m_current_state);
             bool failed = module->last_solve_failed();
             if (failed) any_solve_failed = true;
@@ -134,6 +137,22 @@ int PhysicsManager::compute_one_step_physics(double time, double dt) {
 
             module->save_previous_iteration();
         }
+
+        // Exact convergence guard: if Picard appears converged but any module
+        // deferred a matrix refactorization (lazy Modified Picard), force one
+        // exact refactorization pass before accepting convergence.
+        if (all_converged && m >= config.simulation.min_iter) {
+            bool any_stale = false;
+            for (auto& module : m_active_modules) {
+                if (module->is_matrix_stale(m_current_state)) {
+                    module->force_next_matrix_update();
+                    any_stale = true;
+                }
+            }
+            if (any_stale) {
+                all_converged = false;
+            }
+        }
         
         Logger::debug("---- [PhysicsManager] Picard m=", m,
                        " : all_converged=", (all_converged ? "oui" : "non"),
@@ -141,6 +160,11 @@ int PhysicsManager::compute_one_step_physics(double time, double dt) {
                        ", max_iter=", config.simulation.max_iter, ") ----");
         
     } while ((!all_converged || m < config.simulation.min_iter) && m < config.simulation.max_iter);
+    
+    // Post-traitement unique en fin de pas de temps (apres convergence Picard)
+    for (auto& module : m_active_modules) {
+        module->compute_post_processing(m_current_state);
+    }
     
     m_last_step_had_solve_failure = any_solve_failed;
     Logger::debug("==== [PhysicsManager] fin compute_one_step_physics : m final=", m,
@@ -155,4 +179,17 @@ int PhysicsManager::compute_one_step_physics(double time, double dt) {
 
 void PhysicsManager::update_physics_history() {
     for (auto& module : m_active_modules) module->update_history();
+}
+
+void PhysicsManager::save_previous_state() {
+    for (auto& module : m_active_modules) {
+        module->save_previous_state();
+    }
+}
+
+void PhysicsManager::restore_previous_state() {
+    for (auto& module : m_active_modules) {
+        module->restore_previous_state();
+    }
+    m_last_step_had_solve_failure = false;
 }

@@ -7,7 +7,7 @@
 // BiCGSTAB (asymetrique). Regroupes ici car ce sont les deux seules
 // familles iteratives "pures Eigen" du projet (a l'exclusion de PETSc).
 
-#include "Physics/include/Core/PhysicsConcepts.h"
+#include "Physics/include/Solvers/ISolver.h"
 #include "Utils/include/Profiling.h"
 #include <Eigen/IterativeLinearSolvers>
 

@@ -12,8 +12,6 @@ SystemMetrics SystemMetricsCalculator::compute(const PhysicsState& state, bool s
     
     double U_sum = 0.0, W_sum = 0.0, chi_sum = 0.0, elec_sum = 0.0, surf_sum = 0.0;
     bool is_impermeable = (config.fracture.mode == CrackBCType::IMPERMEABLE);
-    double Gc = config.material.Gc;
-    double kappa = config.material.kappa;
     
     // Extraction securisee des champs depuis le dictionnaire magique
     const Eigen::VectorXd* Px = state.get_field("Px");
@@ -24,8 +22,8 @@ SystemMetrics SystemMetricsCalculator::compute(const PhysicsState& state, bool s
     const Eigen::VectorXd* v = state.get_field("v");
     const IDofMap* p_dof_map = state.p_dof_map;
 
-    Eigen::RowVectorXd N(8);
-    Eigen::MatrixXd grad_N(2, 8);
+    Eigen::Matrix<double, 1, 8> N;
+    Eigen::Matrix<double, 2, 8> grad_N;
     
     for (int e = 0; e < mesh.get_num_elements(); ++e) {
         const Element& elem = mesh.get_elements()[e];
@@ -36,6 +34,17 @@ SystemMetrics SystemMetricsCalculator::compute(const PhysicsState& state, bool s
         const MaterialModel& material = state.polycrystal 
                     ? state.polycrystal->get_material(e, mat_id, materials_manager)
                     : materials_manager.get_material(mat_id);
+
+        double Gc_elem = material.get_Gc();
+        double kappa_elem = material.get_kappa();
+        if (state.polycrystal && state.polycrystal->is_fracture_band_element(e)) {
+            int gb_id = config.crystal.grain_boundary_material_id;
+            if (gb_id != -1) {
+                const auto& gb_mat = materials_manager.get_material(gb_id);
+                Gc_elem = gb_mat.get_Gc();
+                kappa_elem = gb_mat.get_kappa();
+            }
+        }
 
         ElementIntegrator::integrate(elem, coords, N, grad_N, [&](int n_nodes, double dV, const GaussPoint2D& gp) {
             (void)gp;
@@ -86,8 +95,8 @@ SystemMetrics SystemMetricsCalculator::compute(const PhysicsState& state, bool s
                 elec_sum += (-P.dot(E) - 0.5 * material.get_eps0() * E.dot(E)) * dV;
             }
             
-            double surf = ((1.0 - v_val)*(1.0 - v_val)) / (4.0 * kappa) + kappa * grad_v.dot(grad_v);
-            surf_sum += Gc * surf * dV;
+            double surf = ((1.0 - v_val)*(1.0 - v_val)) / (4.0 * kappa_elem) + kappa_elem * grad_v.dot(grad_v);
+            surf_sum += Gc_elem * surf * dV;
         });
     }
     

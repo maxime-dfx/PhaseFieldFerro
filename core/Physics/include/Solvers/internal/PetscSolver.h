@@ -5,7 +5,7 @@
 // Solveur ISolver adossé a PETSc/Hypre (via PetscKspSolverWrapper), actif
 // uniquement si USE_PETSC est defini au build.
 
-#include "Physics/include/Core/PhysicsConcepts.h"
+#include "Physics/include/Solvers/ISolver.h"
 
 #ifdef USE_PETSC
 #include "Utils/include/PetscKspWrapper.h"

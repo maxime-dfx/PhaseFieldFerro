@@ -51,6 +51,15 @@ void Datafile::parse_simulation(const toml::table& config) {
     simulation.min_iter = get_val<int>(config, "simulation", "min_iter", 20);
     simulation.max_iter = get_val<int>(config, "simulation", "max_iter", 50);
     simulation.omega_polarization = get_val<double>(config, "simulation", "omega_polarization", 1.0);
+
+    // --- Pas de temps adaptatif avec Rollback ---
+    simulation.adaptive_dt = get_val<bool>(config, "simulation", "adaptive_dt", false);
+    simulation.dt_min = get_val<double>(config, "simulation", "dt_min", simulation.dt * 1e-3);
+    simulation.dt_max = get_val<double>(config, "simulation", "dt_max", simulation.dt);
+    simulation.dt_cutback_factor = get_val<double>(config, "simulation", "dt_cutback_factor", 0.5);
+    simulation.dt_growth_factor = get_val<double>(config, "simulation", "dt_growth_factor", 1.2);
+    simulation.growth_threshold_iters = get_val<int>(config, "simulation", "growth_threshold_iters", 4);
+    simulation.max_cutbacks_per_step = get_val<int>(config, "simulation", "max_cutbacks_per_step", 6);
 }
 
 void Datafile::parse_mesh(const toml::table& config) {
@@ -77,6 +86,7 @@ void Datafile::parse_chrono(const toml::table& config) {
 
 void Datafile::parse_physics(const toml::table& config) {
     physics_toggle.polarization = get_val<bool>(config, "physics", "enable_polarization", true);
+    physics_toggle.freeze_polarization = get_val<bool>(config, "physics", "freeze_polarization", false);
     physics_toggle.electrostatics = get_val<bool>(config, "physics", "enable_electrostatics", true);
     physics_toggle.mechanics = get_val<bool>(config, "physics", "enable_mecanics", true);
     physics_toggle.fracture = get_val<bool>(config, "physics", "enable_fracture", true);
@@ -108,9 +118,10 @@ void Datafile::parse_physics(const toml::table& config) {
 }
 
 void Datafile::parse_fracture(const toml::table& config) {
-    fracture.solver_type     = get_val<std::string>(config, "fracture", "solver_type", "CG");
-    fracture.solver_tol      = get_val<double>(config, "fracture", "solver_tol", 1e-6);
-    fracture.solver_max_iter = get_val<int>(config, "fracture", "solver_max_iter", 1000);
+    fracture.solver_type         = get_val<std::string>(config, "fracture", "solver_type", "CG");
+    fracture.preconditioner_type = get_val<std::string>(config, "fracture", "preconditioner_type", "DIAGONAL");
+    fracture.solver_tol          = get_val<double>(config, "fracture", "solver_tol", 1e-6);
+    fracture.solver_max_iter     = get_val<int>(config, "fracture", "solver_max_iter", 1000);
     fracture.alpha_irreversibility = get_val<double>(config, "fracture", "alpha_irreversibility", 2e-2);
 
     std::string frac_mode = get_val<std::string>(config, "fracture", "mode", "PERMEABLE");

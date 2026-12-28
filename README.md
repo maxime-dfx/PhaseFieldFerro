@@ -1,45 +1,116 @@
 # PhaseFieldFerro
 
-PhaseFieldFerro is a multiphysics finite element simulation engine implementing a coupled ferroelectric/fracture phase-field model (Abdollahi & Arias, 2011).
-It is written in C++17 and designed for high-performance computing with OpenMP parallelization.
+[![CI - Build and Test](https://github.com/maxime-dfx/PhaseFieldFerro/actions/workflows/ci.yml/badge.svg)](https://github.com/maxime-dfx/PhaseFieldFerro/actions/workflows/ci.yml)
 
-## Supported Physics Modules
+**PhaseFieldFerro** (v1.5.0) is a modular C++17 finite element simulation engine for strongly coupled ferroelectric domain evolution and phase-field fracture, based on the thermodynamic framework of Abdollahi & Arias (2011) and extended to polycrystalline microstructures, grain boundaries, and piezocomposites.
 
-The codebase strongly couples four physical phenomena, solved iteratively:
-- **Polarization (TDGL)**: Time-Dependent Ginzburg-Landau dynamics.
-- **Mechanics**: Linear elasticity and electrostrictive coupling.
-- **Electrostatics**: Poisson's equation for the electric potential.
-- **Fracture (phase-field)**: Phase-field damage model driven by thermodynamic forces.
+## Physics & Capabilities
 
-## Internal Architecture
+The solver couples four nonlinear PDE modules inside a staggered Gauss-Seidel / Picard iteration loop (`Algorithm 1` of Abdollahi & Arias, 2011):
 
-The codebase is highly modular and separated into several key components:
+- **Polarization (TDGL)**: Time-Dependent Ginzburg-Landau dynamics with Devonshire–Landau free energy (up to 8th order), gradient energy, electrostrictive coupling, and optional clamped/single-phase mode (`freeze_polarization = true`).
+- **Mechanics**: Linear elasticity with polarization-induced spontaneous stress, phase-field degradation, and Cauchy / von Mises stress post-processing.
+- **Electrostatics**: Gauss's law for the electric potential $\phi$, supporting both electrically **permeable** and **impermeable** crack face formulations.
+- **Phase-Field Fracture**: Ambrosio–Tortorelli regularized crack propagation with irreversibility enforcement (`alpha_irreversibility`), smooth or sharp pre-cracks, and spatially varying $G_c$ / $\kappa$.
+- **Microstructures & Materials**: Single crystals, Voronoi polycrystals (`Polycrystal`), rotated crystalline tensors (`OrientedMaterial`), dual-band grain boundaries (`GrainBoundary`), and passive polymer/elastic phases (`PolymerElastic`, `PureElastic`).
+- **Time Integration**: Fixed-step or adaptive time-stepping with automatic cutback and state rollback (`TimeManager`).
 
-- **`Core/` (Orchestration)**: `SimulationApp` loads the configuration and initializes the environment. `SimulationManager` orchestrates the fixed-step time loop (`TimeManager`).
-- **`Physics/` (Equation Solving)**: `PhysicsManager` handles the Picard iteration loop to converge the 4 physics modules at each time step. Matrix assembly is highly optimized by `SystemAssembler` (with CSR format support).
-- **`Materials/` (Constitutive Laws)**: Supports multiple models: Active ceramic (`Ferroelectric`), Passive matrix (`PolymerElastic`), Pure elasticity (`PureElastic`), and Grain boundaries (`GrainBoundary`).
-- **`Microstructure/`**: Manages the creation of polycrystals via random Voronoi tessellation and assigns crystalline orientations (Euler angles) to the mesh elements.
-- **`Mesh/` (Finite Elements)**: Manages reference finite elements (T3, Q4, T6, Q8), Gauss integration (`FEM.h`), and external mesh loading via Gmsh (`MeshGenerators.h`).
-- **`IO/` (Input/Output)**: Parses TOML configuration files (`Datafile.h`) and exports regular results in `.vtk` (spatial visualization) and `.csv` (system metrics and energies) formats into a unique folder for each run.
+## Architecture
+
+```text
+core/
+├── Core/        # SimulationApp, SimulationManager, TimeManager
+├── Physics/     # PhysicsManager, SystemAssembler, Equations, Solvers, PostProcessors, SystemMetrics
+├── Materials/   # Constitutive models (Ferroelectric, GrainBoundary, PolymerElastic), Voronoi Polycrystal
+├── Mesh/        # T3/Q4/T6/Q8 reference elements, Gauss integration, Gmsh I/O
+├── IO/          # TOML configuration parser (toml11), VTK & CSV exporters
+├── Utils/       # Math utilities, 2D tensor rotations, optional PETSc/Tracy wrappers
+└── Tests/       # Unit, physics-level (L0–L3), and regression test suite (CTest)
+```
 
 ## Dependencies
 
-This project expects the following dependencies installed under a root folder pointed to by the `DEPS_ROOT` variable (default is `$HOME/dependances_pour_serveur`):
-- **Eigen** (Matrix linear algebra).
-- **Gmsh SDK** (Mesh generation and reading).
-- **SuiteSparse / CHOLMOD** (Default direct solver).
-- **mimalloc** (Optimized memory allocator).
-- **PETSc / Hypre** (Optional, enabled via `--petsc` for advanced iterative solvers like BoomerAMG).
-- **Intel MKL PARDISO** (Optional, enabled via `--pardiso` for an optimized multithreaded direct solver).
-- **Tracy** (Optional, enabled via `--tracy` for real-time profiling).
+- **CMake** (>= 3.15), **C++17 compiler** (GCC >= 9, Clang >= 10, MinGW-w64), **Ninja** or Make
+- **OpenMP**
+- **Eigen3** (>= 3.3)
+- **SuiteSparse / CHOLMOD** (default sparse direct Cholesky solver via `Eigen::CholmodSupernodalLLT`)
+- **Gmsh SDK** (mesh generation and `.msh` reading)
+- **mimalloc** (high-performance allocator)
+- *Optional*: **Intel MKL PARDISO** (`-DUSE_PARDISO=ON`), **PETSc/Hypre BoomerAMG** (`-DUSE_PETSC=ON`), **Tracy** (`-DENABLE_PROFILING=ON`)
 
-## Configuration and Build
+Custom dependency prefixes can be specified via `DEPS_ROOT` (defaults to `$HOME/dependances_pour_serveur` if present, otherwise standard system paths are used).
 
-Ensure you have CMake (>= 3.15) and a C++17 compiler.
+## Build & Test
+
+### Linux / WSL2 (Ubuntu/Debian)
 
 ```bash
-# Initial configuration
-scripts/setup/configure.sh [--pardiso] [--petsc] [--tracy]
+sudo apt-get install -y cmake ninja-build libeigen3-dev libsuitesparse-dev libgmsh-dev libmimalloc-dev libomp-dev
 
-# Build in Release mode
-cmake --build "$HOME/Min/build<corresponding_suffix>"
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j
+ctest --test-dir build --output-on-failure --verbose
+```
+
+### Windows (MSYS2 / MinGW64)
+
+```powershell
+.\build.ps1 -Test
+```
+
+### Selective Test Execution
+
+```bash
+ctest --test-dir build -R "Test_Physics" --output-on-failure
+ctest --test-dir build -R "Test_Validation" -j4
+./build/RunTests --list
+./build/RunTests --filter Mechanics
+```
+
+## Running Simulations
+
+```bash
+# Run default Abdollahi & Arias (2011) 200x200 benchmark configuration
+OMP_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1 ./build/PhaseFieldFerro input/config.toml
+```
+
+### Reproducing Abdollahi & Arias (2011) Benchmarks
+
+A local parallel benchmark runner is provided in `scripts/tools/run_abdollahi_2011_local.py`:
+
+```bash
+# Fig. 6 (Single-phase, Permeable, Impermeable on 200x200 = 80,000 triangles)
+python3 scripts/tools/run_abdollahi_2011_local.py \
+    --exe ./build/PhaseFieldFerro \
+    --base-config input/config.toml \
+    --out ./benchmark_abdollahi2011 \
+    --suite fig6 --jobs 3 --omp-threads 4 --save-freq 10
+
+# Specific electromechanical cases (Figs. 13–15)
+python3 scripts/tools/run_abdollahi_2011_local.py \
+    --exe ./build/PhaseFieldFerro \
+    --base-config input/config.toml \
+    --out ./benchmark_abdollahi2011 \
+    --cases perm_Epos_0.005,perm_Epos_0.01,perm_Eneg_-0.005 \
+    --jobs 3 --omp-threads 4 --save-freq 25
+```
+
+> **Performance note (hybrid CPUs / OpenMP + BLAS):** Set `OPENBLAS_NUM_THREADS=1` when running CHOLMOD alongside OpenMP to avoid nested thread contention, and avoid oversubscribing logical cores across concurrent runs.
+
+## Build Options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `-DCMAKE_BUILD_TYPE=Release` | `Release` | Compiler optimization (`Release`, `Debug`, `RelWithDebInfo`) |
+| `-DUSE_PARDISO=ON` | `OFF` | Enable Intel MKL PARDISO multithreaded direct solver |
+| `-DUSE_PETSC=ON` | `OFF` | Enable PETSc / Hypre BoomerAMG iterative solver |
+| `-DENABLE_PROFILING=ON` | `OFF` | Enable Tracy real-time profiler (`TRACY_DIR` env supported) |
+
+## References
+
+- A. Abdollahi and I. Arias, *Phase-field modeling of the coupled microstructure and fracture evolution in ferroelectric single crystals*, Acta Materialia **59** (2011) 4733–4746.
+- A. Abdollahi and I. Arias, *Numerical simulation of intergranular and transgranular crack propagation in ferroelectric polycrystals*, International Journal of Fracture **174** (2012) 3–15.
+
+## License
+
+This project is licensed under the MIT License — see [LICENSE](LICENSE).

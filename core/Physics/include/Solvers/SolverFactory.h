@@ -2,12 +2,9 @@
 //
 // SolverFactory.h
 // -----------------
-// Fusionne l'ancien SolverConfig.h (petite struct de configuration) avec la
-// Factory elle-meme. ISolver reste defini dans Core/PhysicsConcepts.h (voir
-// la note de layering dans ce fichier) ; ce header n'a besoin que de le
-// consommer.
+// Fabrique de solveurs lineaires (ISolver).
 
-#include "Physics/include/Core/PhysicsConcepts.h"
+#include "Physics/include/Solvers/ISolver.h"
 #include "Physics/include/Solvers/internal/CGSolver.h"
 #include "Physics/include/Solvers/internal/DirectSolver.h"
 #include "Physics/include/Solvers/internal/PetscSolver.h"
@@ -44,23 +41,28 @@ public:
         if (type == "PETSC" || type == "GMRES") {
             return std::make_unique<PetscSolver<ModuleTag>>(config.tolerance, config.max_iterations, prec);
         }
+#else
+        if (type == "PETSC" || type == "GMRES") {
+            Logger::info("PETSc n'est pas active dans cette compilation. Utilisation automatique du solveur robuste DIRECT.");
+            return std::make_unique<DirectSolver<ModuleTag>>();
+        }
 #endif
 
-        // --- Famille Conjugate Gradient (Symetrique) ---
+        // --- Famille Conjugate Gradient (Symetrique Defini Positif) ---
         if (type == "CG") {
             if (prec == "INCOMPLETE_CHOLESKY") return std::make_unique<CGSolver<Eigen::IncompleteCholesky<double>, ModuleTag>>(config.tolerance, config.max_iterations);
             if (prec == "ILUT") return std::make_unique<CGSolver<Eigen::IncompleteLUT<double>, ModuleTag>>(config.tolerance, config.max_iterations);
             return std::make_unique<CGSolver<Eigen::DiagonalPreconditioner<double>, ModuleTag>>(config.tolerance, config.max_iterations);
         }
 
-        // --- Famille BiCGSTAB (Asymetrique) ---
+        // --- Famille BiCGSTAB (Asymetrique / Indefini) ---
         if (type == "BICGSTAB") {
             if (prec == "INCOMPLETE_CHOLESKY") return std::make_unique<BiCGSTABSolver<Eigen::IncompleteCholesky<double>, ModuleTag>>(config.tolerance, config.max_iterations);
             if (prec == "ILUT") return std::make_unique<BiCGSTABSolver<Eigen::IncompleteLUT<double>, ModuleTag>>(config.tolerance, config.max_iterations);
             return std::make_unique<BiCGSTABSolver<Eigen::DiagonalPreconditioner<double>, ModuleTag>>(config.tolerance, config.max_iterations);
         }
 
-        Logger::warning("Solveur inconnu (", type, "), fallback sur CG + Diagonal");
-        return std::make_unique<CGSolver<Eigen::DiagonalPreconditioner<double>, ModuleTag>>(config.tolerance, config.max_iterations);
+        Logger::warning("Solveur inconnu (", type, "), fallback sur le solveur robuste DIRECT");
+        return std::make_unique<DirectSolver<ModuleTag>>();
     }
 };

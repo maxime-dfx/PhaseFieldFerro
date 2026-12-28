@@ -1,17 +1,21 @@
 #include "Core/include/SimulationApp.h"
-#include "Tests/include/TestFramework.h"
 #include "Utils/include/PetscGuard.h"
 #include <iostream>
 #include <string>
 
 int main(int argc, char* argv[]) {
-    // Initialisation RAII (S'occupe de Initialize/Finalize automatiquement)
-    PetscGuard petsc_guard(argc, argv);
-
-    // Mode Test Unitaire
-    if (argc > 1 && std::string(argv[1]) == "--test") {
-        return Testing::run_all() ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (argc > 1 && (std::string(argv[1]) == "--help" || std::string(argv[1]) == "-h")) {
+        std::cout << "PhaseFieldFerro - Moteur de simulation element fini ferroelectrique & fracture\n"
+                  << "Usage: PhaseFieldFerro [options] [config.toml]\n\n"
+                  << "Arguments:\n"
+                  << "  config.toml      Chemin vers le fichier de configuration TOML (defaut: ../config.toml)\n\n"
+                  << "Options:\n"
+                  << "  -h, --help       Affiche ce message d'aide et quitte\n";
+        return EXIT_SUCCESS;
     }
+
+    // Initialisation RAII (S'occupe de Initialize/Finalize automatiquement pour PETSc)
+    PetscGuard petsc_guard(argc, argv);
 
     // Mode Production
     try {

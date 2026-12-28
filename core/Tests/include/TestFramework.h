@@ -50,23 +50,63 @@ struct Registrar {
 
 // Renvoie 0 si tout passe, 1 sinon (utilisable directement comme code de
 // retour de main() - conventionnel pour l'integration CTest/CI).
-inline int run_all() {
-    int passed = 0, failed = 0;
-    std::cout << "=== PhaseFieldFerro : " << registry().size() << " tests ===\n\n";
+// Accepte des filtres en ligne de commande :
+//   RunTests                          -> execute tous les tests
+//   RunTests --filter <motif>         -> execute uniquement les tests contenant <motif>
+//   RunTests --list                   -> liste tous les tests enregistres
+inline int run_all(int argc = 0, char** argv = nullptr) {
+    std::string filter;
+    bool list_only = false;
+    for (int i = 1; i < argc; ++i) {
+        std::string arg = argv[i];
+        if ((arg == "--filter" || arg == "-f") && i + 1 < argc) {
+            filter = argv[++i];
+        } else if (arg == "--list" || arg == "-l") {
+            list_only = true;
+        } else if (arg.rfind("--filter=", 0) == 0) {
+            filter = arg.substr(9);
+        } else if (arg[0] != '-') {
+            filter = arg;
+        }
+    }
+
+    if (list_only) {
+        for (const auto& t : registry()) {
+            std::cout << t.name << "\n";
+        }
+        return 0;
+    }
+
+    int passed = 0, failed = 0, skipped = 0;
+    std::vector<TestCaseEntry*> matching;
     for (auto& t : registry()) {
+        if (filter.empty() || t.name.find(filter) != std::string::npos) {
+            matching.push_back(&t);
+        } else {
+            ++skipped;
+        }
+    }
+
+    std::cout << "=== PhaseFieldFerro : " << matching.size() << " tests executes";
+    if (!filter.empty()) {
+        std::cout << " (filtre: \"" << filter << "\", " << skipped << " ignores)";
+    }
+    std::cout << " ===\n\n";
+
+    for (auto* t : matching) {
         try {
-            t.fn();
-            std::cout << "[PASS] " << t.name << "\n";
+            t->fn();
+            std::cout << "[PASS] " << t->name << "\n";
             ++passed;
         } catch (const TestFailure& e) {
-            std::cout << "[FAIL] " << t.name << "\n       " << e.msg << "\n";
+            std::cout << "[FAIL] " << t->name << "\n       " << e.msg << "\n";
             ++failed;
         } catch (const std::exception& e) {
-            std::cout << "[FAIL] " << t.name << " (exception non prevue)\n       " << e.what() << "\n";
+            std::cout << "[FAIL] " << t->name << " (exception non prevue)\n       " << e.what() << "\n";
             ++failed;
         }
     }
-    std::cout << "\n" << passed << " reussis, " << failed << " echoues, sur " << registry().size() << " tests.\n";
+    std::cout << "\n" << passed << " reussis, " << failed << " echoues, sur " << matching.size() << " tests.\n";
     return failed == 0 ? 0 : 1;
 }
 
@@ -99,5 +139,17 @@ inline int run_all() {
     do { \
         if (!(cond)) { \
             throw ::Testing::TestFailure(std::string("Condition fausse : " #cond " a " __FILE__ ":") + std::to_string(__LINE__)); \
+        } \
+    } while (0)
+
+#define CHECK_FALSE(cond) CHECK_TRUE(!(cond))
+
+#define CHECK_EQUAL(actual, expected) \
+    do { \
+        if (!((actual) == (expected))) { \
+            std::ostringstream _fdd_oss; \
+            _fdd_oss << #actual " != " #expected " : " << (actual) << " vs " << (expected) \
+                     << " a " __FILE__ ":" << __LINE__; \
+            throw ::Testing::TestFailure(_fdd_oss.str()); \
         } \
     } while (0)

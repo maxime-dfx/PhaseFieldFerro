@@ -34,6 +34,15 @@ struct SimulationConfig {
     int max_iter;
     bool debug_enabled;
     double omega_polarization;
+
+    // --- Pas de temps adaptatif avec Rollback ---
+    bool adaptive_dt = false;
+    double dt_min = 1e-6;
+    double dt_max = 3e-2;
+    double dt_cutback_factor = 0.5;
+    double dt_growth_factor = 1.2;
+    int growth_threshold_iters = 4;
+    int max_cutbacks_per_step = 6;
 };
 
 struct MeshConfig {
@@ -51,6 +60,7 @@ struct ChronoConfig {
 
 struct PhysicsToggle {
     bool polarization, electrostatics, mechanics, fracture;
+    bool freeze_polarization = false;
 };
 
 struct PhysicsInitConfig {

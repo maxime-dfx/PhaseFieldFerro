@@ -24,3 +24,23 @@ TEST_CASE("Datafile : parse correctement une configuration minimale") {
     CHECK_TRUE(config.mesh.ny == 5);
     CHECK_TRUE(config.crystal.num_grains == 1);
 }
+
+TEST_CASE("Datafile : parse freeze_polarization et fracture.preconditioner_type") {
+    std::string path = "test_io_datafile_v15.toml";
+    std::ofstream out(path);
+    out << "[physics]\nenable_polarization = true\nfreeze_polarization = true\n"
+        << "[fracture]\nmode = \"IMPERMEABLE\"\nsolver_type = \"CG\"\npreconditioner_type = \"ICHOL\"\n"
+        << "[simulation]\noutput_dir = \".\"\ntotal_time = 1\ndt = 0.1\n"
+        << "[mesh]\nL_x=1.0\nL_y=1.0\nn_x=2\nn_y=2\nelement_type=\"TRIANGLE\"\n"
+        << "[material]\n[crystal]\nnum_grains=1\n";
+    out.close();
+
+    Datafile config(path);
+    std::remove(path.c_str());
+
+    CHECK_TRUE(config.physics_toggle.polarization);
+    CHECK_TRUE(config.physics_toggle.freeze_polarization);
+    CHECK_TRUE(config.fracture.mode == CrackBCType::IMPERMEABLE);
+    CHECK_TRUE(config.fracture.solver_type == "CG");
+    CHECK_TRUE(config.fracture.preconditioner_type == "ICHOL");
+}

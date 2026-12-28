@@ -151,4 +151,63 @@ TEST_CASE("MechanicsEquation : global_dofs correspond bien a l'entrelacement [ux
 
     std::vector<int> expected = {0, 1, 2, 3, 4, 5, 6, 7};
     CHECK_TRUE(global_dofs == expected);
-}   
+}
+
+TEST_CASE("StressPostProcessor : contrainte totale nulle a la deformation spontanee pour P=(1,0)") {
+    MaterialConfig mat_cfg = TestFixtures::make_paper_material_config();
+    MaterialManager registry;
+    registry.register_material(0, std::make_unique<SingleCrystalMaterial>(mat_cfg));
+
+    Mesh mesh = make_single_q4_mesh();
+    PhysicsState state;
+    state.materials_manager = &registry;
+
+    // Etat libre de contrainte pour P=(1,0): C * eps0 + sigma_0(1,0) = 0
+    // => eps_xx = 0.0065, eps_yy = -0.0044 (Table 1, Abdollahi & Arias 2011)
+    const double eps_c = 0.0065;
+    const double eps_a = -0.0044;
+    Eigen::VectorXd ux(4), uy(4);
+    ux << 0.0, eps_c, eps_c, 0.0;
+    uy << 0.0, 0.0,   eps_a, eps_a;
+    Eigen::VectorXd px = Eigen::VectorXd::Ones(4);
+    Eigen::VectorXd py = Eigen::VectorXd::Zero(4);
+    Eigen::VectorXd v  = Eigen::VectorXd::Ones(4);
+
+    state.fields["ux"] = &ux;
+    state.fields["uy"] = &uy;
+    state.fields["Px"] = &px;
+    state.fields["Py"] = &py;
+    state.fields["v"]  = &v;
+
+    StressPostProcessor post;
+    post.register_fields(state);
+    post.compute(state, mesh);
+
+    CHECK_TRUE(post.sigma_xx.current.cwiseAbs().maxCoeff() < 1e-4);
+    CHECK_TRUE(post.sigma_yy.current.cwiseAbs().maxCoeff() < 1e-4);
+    CHECK_TRUE(post.sigma_xy.current.cwiseAbs().maxCoeff() < 1e-12);
+}
+
+TEST_CASE("MechanicsEquation : garde is_matrix_stale ne declenche pas de boucle de refactorisation") {
+    MechanicsEquation eq;
+    PhysicsState state;
+    state.time = 0.03;
+
+    Eigen::VectorXd v = Eigen::VectorXd::Ones(4);
+    state.fields["v_prev"] = &v;
+
+    // 1. Premier appel au nouveau pas de temps : factorisation requise, puis matrice fraiche.
+    CHECK_TRUE(eq.needs_matrix_update(state));
+    CHECK_TRUE(!eq.is_matrix_stale(state));
+
+    // 2. Petite variation de v (0.005 < 0.02 mais > 1e-3) : pas de refactorisation immediate,
+    //    mais is_matrix_stale doit signaler la matrice obsolete avant convergence.
+    v(0) = 0.995;
+    CHECK_TRUE(!eq.needs_matrix_update(state));
+    CHECK_TRUE(eq.is_matrix_stale(state));
+
+    // 3. Apres force_next_matrix_update(), la refactorisation a lieu et is_matrix_stale redevient false.
+    eq.force_next_matrix_update();
+    CHECK_TRUE(eq.needs_matrix_update(state));
+    CHECK_TRUE(!eq.is_matrix_stale(state));
+}

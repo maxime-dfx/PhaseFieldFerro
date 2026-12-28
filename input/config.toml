@@ -19,6 +19,7 @@ chrono_run = true
 
 [physics]
 enable_polarization = true
+freeze_polarization = false
 enable_mecanics = true
 enable_electrostatics = true
 enable_fracture = true
@@ -27,12 +28,19 @@ enable_fracture = true
 total_time = 3.0
 dt = 0.03
 dt_relax = 0.1
-save_frequency = 1            
+save_frequency = 10           
 tolerance_ferro = 1e-3
 tolerance_vfield = 1e-3
-min_iter = 0
-max_iter = 10000
+min_iter = 2
+max_iter = 2000
 omega_polarization = 1.0
+adaptive_dt = false
+dt_min = 1e-5
+dt_max = 0.03
+dt_cutback_factor = 0.5
+dt_growth_factor = 1.2
+growth_threshold_iters = 8
+max_cutbacks_per_step = 6
 
 [mesh]
 calcul_mesh = true
@@ -44,7 +52,7 @@ L_y = 200.0
 element_type = "TRIANGLE"
 
 [crystal]
-num_grains = 120
+num_grains = 1
 seed = 42
 use_random_seed = false
 grain_boundary_material_id = 1
@@ -61,8 +69,8 @@ Px_0 = 1.0
 Py_0 = 0.0
 norm_P0 = 1.0
 # --- Solveur ---
-solver_type = "PETSC"            
-preconditioner_type = "ILUT"  
+solver_type = "CG"            
+preconditioner_type = "DIAGONAL"  
 solver_tol = 1e-6               
 solver_max_iter = 2000   
 
@@ -81,7 +89,7 @@ initial_electrostatics = "UNIFORM"
 Ex_0 = 0.0
 Ey_0 = 0.0
 # --- Solveur ---
-solver_type = "CG"               
+solver_type = "DIRECT"               
 preconditioner_type = "DIAGONAL" 
 solver_tol = 1e-6                
 solver_max_iter = 2000          
@@ -94,20 +102,20 @@ alpha_irreversibility = 0.02
 # --- Solveur ---
 solver_type = "CG"            
 preconditioner_type = "DIAGONAL"  
-solver_tol = 1e-6                 
+solver_tol = 1e-10                
 solver_max_iter = 2000            
 
 # ---- CONFIGURATION DE LA PRÉ-FISSURE (NOUVEAU) ----
 [fracture.precrack]
 shape = "segment"                
 x0 = 0.0                         
-y0 = 250.0                       
+y0 = 100.0                       
 length = 0.0                    
 half_width = 0.0                 
 xmin = 0.0                       
 xmax = 50.0                      
-ymin = 248.0                     
-ymax = 252.0                     
+ymin = 98.0                     
+ymax = 102.0                     
 smooth = true                    
 smoothing_length = 2.0           
 growth_enable = false            
@@ -217,35 +225,6 @@ bc_type   = "DIRICHLET"
 profile   = "constant"
 val       = 0.0
 
-# ---- DÉPLACEMENT VERTICAL - BORD GAUCHE (pour initier la fissure) ----
-# MOITIÉ SUPÉRIEURE : uy = +t
-[[boundary_rule]]
-field = "uy"
-shape = "rect"
-xmin = 0.0
-xmax = 0.0
-ymin = 100.0  
-ymax = 200.0
-bc_type = "DIRICHLET"
-profile = "time_ramp"
-val_start = 0.0
-val_end = 3.0
-t_end = 3.0
-
-# MOITIÉ INFÉRIEURE : uy = -t
-[[boundary_rule]]
-field = "uy"
-shape = "rect"
-xmin = 0.0
-xmax = 0.0
-ymin = 0.0
-ymax = 100.0  
-bc_type = "DIRICHLET"
-profile = "time_ramp"
-val_start = 0.0
-val_end = -3.0
-t_end = 3.0
-
 # ---- DÉPLACEMENT VERTICAL - FACE TOP ----
 [[boundary_rule]]
 field = "uy"
@@ -268,12 +247,47 @@ val_start = 0.0
 val_end = -3.0          
 t_end = 3.0
 
-# ---- DÉPLACEMENT HORIZONTAL - BLOCAGE EN UN POINT ----
+# ---- DÉPLACEMENT HORIZONTAL - ABDOLLAHI & ARIAS (2011) FIG. 3 : u = (0, +-t) sur top & bottom ----
 [[boundary_rule]]
 field = "ux"
-shape = "point"
-px = 0.0
-py = 100.0        
+shape = "edge"
+edge_name = "top"
 bc_type = "DIRICHLET"
 profile = "constant"
 val = 0.0
+
+[[boundary_rule]]
+field = "ux"
+shape = "edge"
+edge_name = "bottom"
+bc_type = "DIRICHLET"
+profile = "constant"
+val = 0.0
+
+# MOITIÉ SUPÉRIEURE DU BORD GAUCHE : uy = +t (y > 100, laisse (0, 100) libre par symétrie)
+[[boundary_rule]]
+field = "uy"
+shape = "rect"
+xmin = 0.0
+xmax = 0.0
+ymin = 100.5
+ymax = 200.0
+bc_type = "DIRICHLET"
+profile = "time_ramp"
+val_start = 0.0
+val_end = 3.0
+t_end = 3.0
+
+# MOITIÉ INFÉRIEURE DU BORD GAUCHE : uy = -t (y < 100)
+[[boundary_rule]]
+field = "uy"
+shape = "rect"
+xmin = 0.0
+xmax = 0.0
+ymin = 0.0
+ymax = 99.5
+bc_type = "DIRICHLET"
+profile = "time_ramp"
+val_start = 0.0
+val_end = -3.0
+t_end = 3.0

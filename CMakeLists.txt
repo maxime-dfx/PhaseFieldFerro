@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 project(PhaseFieldFerro 
-    VERSION 1.0.0 
+    VERSION 1.5.0 
     LANGUAGES CXX
 )
 
@@ -11,7 +11,9 @@ endif()
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_EXTENSIONS ON)
+
+add_compile_definitions(_USE_MATH_DEFINES)
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE "Release" CACHE STRING "Type de build par defaut : Release" FORCE)
@@ -20,15 +22,34 @@ endif()
 # ==============================================================================
 # GESTION CENTRALISEE DES DEPENDANCES
 # ==============================================================================
-set(DEPS_ROOT "$ENV{HOME}/dependances_pour_serveur" 
-    CACHE PATH "Racine absolue du dossier des dependances")
+if(DEFINED ENV{DEPS_ROOT})
+    set(DEPS_ROOT_DEFAULT "$ENV{DEPS_ROOT}")
+elseif(EXISTS "$ENV{HOME}/dependances_pour_serveur")
+    set(DEPS_ROOT_DEFAULT "$ENV{HOME}/dependances_pour_serveur")
+else()
+    set(DEPS_ROOT_DEFAULT "")
+endif()
 
-set(TRACY_DIR "${DEPS_ROOT}/src/tracy-0.13.1-src")
-set(GMSH_ROOT "${DEPS_ROOT}/install/gmsh-sdk")
-set(SUITESPARSE_ROOT "${DEPS_ROOT}/install/suitesparse-install")
-set(MIMALLOC_ROOT "${DEPS_ROOT}/install/mimalloc-install")
-set(EIGEN_ROOT "${DEPS_ROOT}/install/eigen/include")
-set(PETSC_ROOT "${DEPS_ROOT}/install/petsc")
+set(DEPS_ROOT "${DEPS_ROOT_DEFAULT}" 
+    CACHE PATH "Racine absolue du dossier des dependances (optionnel si installees dans le systeme)")
+
+if(NOT TRACY_DIR)
+    if(DEFINED ENV{TRACY_DIR} AND EXISTS "$ENV{TRACY_DIR}")
+        set(TRACY_DIR "$ENV{TRACY_DIR}")
+    elseif(DEPS_ROOT AND EXISTS "${DEPS_ROOT}/src/tracy-0.13.1-src")
+        set(TRACY_DIR "${DEPS_ROOT}/src/tracy-0.13.1-src")
+    elseif(EXISTS "C:/Users/amorvan/Documents/Logiciel/Tracy/tracy")
+        set(TRACY_DIR "C:/Users/amorvan/Documents/Logiciel/Tracy/tracy")
+    endif()
+endif()
+
+if(DEPS_ROOT)
+    set(GMSH_ROOT "${DEPS_ROOT}/install/gmsh-sdk")
+    set(SUITESPARSE_ROOT "${DEPS_ROOT}/install/suitesparse-install")
+    set(MIMALLOC_ROOT "${DEPS_ROOT}/install/mimalloc-install")
+    set(EIGEN_ROOT "${DEPS_ROOT}/install/eigen/include")
+    set(PETSC_ROOT "${DEPS_ROOT}/install/petsc")
+endif()
 
 # ==============================================================================
 # OPTIONS DE COMPILATION
@@ -42,33 +63,91 @@ option(USE_PETSC "Utiliser PETSc/Hypre (BoomerAMG) pour les solveurs symetriques
 # ==============================================================================
 find_package(OpenMP REQUIRED)
 
-if(NOT EXISTS "${EIGEN_ROOT}/Eigen/Core")
-    message(FATAL_ERROR "Eigen introuvable dans ${EIGEN_ROOT}")
-endif()
-
-find_library(GMSH_LIBRARY NAMES gmsh HINTS "${GMSH_ROOT}/lib" REQUIRED)
-find_path(GMSH_INCLUDE_DIR NAMES gmsh.h HINTS "${GMSH_ROOT}/include" REQUIRED)
-
-# Recherche manuelle et robuste de SuiteSparse (CHOLMOD)
-find_path(CHOLMOD_INCLUDE_DIR NAMES cholmod.h 
-    HINTS "${SUITESPARSE_ROOT}/include" "${SUITESPARSE_ROOT}/include/suitesparse" 
-    REQUIRED)
-
-find_library(CHOLMOD_LIBRARY NAMES cholmod HINTS "${SUITESPARSE_ROOT}/lib" REQUIRED)
-find_library(AMD_LIBRARY NAMES amd HINTS "${SUITESPARSE_ROOT}/lib" REQUIRED)
-find_library(COLAMD_LIBRARY NAMES colamd HINTS "${SUITESPARSE_ROOT}/lib" REQUIRED)
-find_library(SUITESPARSECONFIG_LIBRARY NAMES suitesparseconfig HINTS "${SUITESPARSE_ROOT}/lib" REQUIRED)
-
-# Creation d'une cible virtuelle propre pour CHOLMOD
-if(NOT TARGET PkgConfig::CHOLMOD)
-    add_library(PkgConfig::CHOLMOD INTERFACE IMPORTED)
-    set_target_properties(PkgConfig::CHOLMOD PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${CHOLMOD_INCLUDE_DIR}"
-        INTERFACE_LINK_LIBRARIES "${CHOLMOD_LIBRARY};${AMD_LIBRARY};${COLAMD_LIBRARY};${SUITESPARSECONFIG_LIBRARY}"
+# 1. Eigen3
+find_package(Eigen3 3.3 QUIET CONFIG HINTS "${EIGEN_ROOT}" "$ENV{EIGEN_ROOT}")
+if(NOT TARGET Eigen3::Eigen)
+    find_path(EIGEN3_INCLUDE_DIR NAMES Eigen/Core
+        HINTS
+            "${EIGEN_ROOT}"
+            "${DEPS_ROOT}/install/eigen/include"
+            "$ENV{EIGEN_ROOT}"
+            "$ENV{EIGEN3_ROOT}"
+        PATH_SUFFIXES
+            eigen3
+            include/eigen3
+    )
+    if(NOT EIGEN3_INCLUDE_DIR)
+        message(FATAL_ERROR "Eigen introuvable. Veuillez verifier votre installation ou specifier EIGEN_ROOT.")
+    endif()
+    add_library(Eigen3::Eigen INTERFACE IMPORTED)
+    set_target_properties(Eigen3::Eigen PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${EIGEN3_INCLUDE_DIR}"
     )
 endif()
 
-find_package(mimalloc CONFIG REQUIRED HINTS "${MIMALLOC_ROOT}/lib/cmake/mimalloc-2.4" "${MIMALLOC_ROOT}/lib/cmake/mimalloc-2.1")
+# 2. Gmsh
+find_path(GMSH_INCLUDE_DIR NAMES gmsh.h 
+    HINTS "${GMSH_ROOT}/include" "$ENV{GMSH_ROOT}/include" 
+    REQUIRED)
+find_library(GMSH_LIBRARY NAMES gmsh libgmsh gmsh-sdk 
+    HINTS "${GMSH_ROOT}/lib" "$ENV{GMSH_ROOT}/lib" 
+    REQUIRED)
+
+# 3. SuiteSparse (CHOLMOD)
+find_package(CHOLMOD CONFIG QUIET HINTS "${SUITESPARSE_ROOT}" "$ENV{SUITESPARSE_ROOT}")
+if(CHOLMOD_FOUND AND TARGET SuiteSparse::CHOLMOD)
+    if(NOT TARGET PkgConfig::CHOLMOD)
+        add_library(PkgConfig::CHOLMOD INTERFACE IMPORTED)
+        set_target_properties(PkgConfig::CHOLMOD PROPERTIES
+            INTERFACE_LINK_LIBRARIES SuiteSparse::CHOLMOD
+        )
+    endif()
+    get_target_property(CHOLMOD_INCLUDE_DIR SuiteSparse::CHOLMOD INTERFACE_INCLUDE_DIRECTORIES)
+    if(NOT CHOLMOD_INCLUDE_DIR)
+        find_path(CHOLMOD_INCLUDE_DIR NAMES cholmod.h 
+            HINTS "${SUITESPARSE_ROOT}/include" "${SUITESPARSE_ROOT}/include/suitesparse" "$ENV{SUITESPARSE_ROOT}/include"
+            PATH_SUFFIXES suitesparse
+        )
+    endif()
+else()
+    find_path(CHOLMOD_INCLUDE_DIR NAMES cholmod.h 
+        HINTS "${SUITESPARSE_ROOT}/include" "${SUITESPARSE_ROOT}/include/suitesparse" "$ENV{SUITESPARSE_ROOT}/include"
+        PATH_SUFFIXES suitesparse
+        REQUIRED)
+
+    find_library(CHOLMOD_LIBRARY NAMES cholmod libcholmod HINTS "${SUITESPARSE_ROOT}/lib" "$ENV{SUITESPARSE_ROOT}/lib" REQUIRED)
+    find_library(AMD_LIBRARY NAMES amd libamd HINTS "${SUITESPARSE_ROOT}/lib" "$ENV{SUITESPARSE_ROOT}/lib" REQUIRED)
+    find_library(COLAMD_LIBRARY NAMES colamd libcolamd HINTS "${SUITESPARSE_ROOT}/lib" "$ENV{SUITESPARSE_ROOT}/lib" REQUIRED)
+    find_library(SUITESPARSECONFIG_LIBRARY NAMES suitesparseconfig libsuitesparseconfig HINTS "${SUITESPARSE_ROOT}/lib" "$ENV{SUITESPARSE_ROOT}/lib" REQUIRED)
+
+    # Creation d'une cible virtuelle propre pour CHOLMOD
+    if(NOT TARGET PkgConfig::CHOLMOD)
+        add_library(PkgConfig::CHOLMOD INTERFACE IMPORTED)
+        set_target_properties(PkgConfig::CHOLMOD PROPERTIES
+            INTERFACE_INCLUDE_DIRECTORIES "${CHOLMOD_INCLUDE_DIR}"
+            INTERFACE_LINK_LIBRARIES "${CHOLMOD_LIBRARY};${AMD_LIBRARY};${COLAMD_LIBRARY};${SUITESPARSECONFIG_LIBRARY}"
+        )
+    endif()
+endif()
+
+# 4. mimalloc
+find_package(mimalloc CONFIG QUIET HINTS 
+    "${MIMALLOC_ROOT}/lib/cmake/mimalloc-2.4" 
+    "${MIMALLOC_ROOT}/lib/cmake/mimalloc-2.2"
+    "${MIMALLOC_ROOT}/lib/cmake/mimalloc-2.1"
+    "${MIMALLOC_ROOT}/lib/cmake/mimalloc-2.0"
+    "${MIMALLOC_ROOT}/lib/cmake/mimalloc"
+    "${MIMALLOC_ROOT}"
+)
+if(NOT mimalloc_FOUND)
+    find_library(MIMALLOC_LIBRARY NAMES mimalloc libmimalloc HINTS "${MIMALLOC_ROOT}/lib")
+    if(MIMALLOC_LIBRARY)
+        add_library(mimalloc UNKNOWN IMPORTED)
+        set_target_properties(mimalloc PROPERTIES IMPORTED_LOCATION "${MIMALLOC_LIBRARY}")
+    else()
+        find_package(mimalloc REQUIRED)
+    endif()
+endif()
 
 # ==============================================================================
 # SOURCES DU CORE (Sans main.cpp, qui ira dans l'exécutable)
@@ -87,7 +166,7 @@ set(CORE_SOURCES
     core/Mesh/src/Mesh.cpp
     core/Mesh/src/MeshGenerators.cpp
 
-    core/Physics/Core/BoundaryManager.cpp
+    core/Physics/src/Core/BoundaryManager.cpp
     core/Physics/src/Core/PhysicsManager.cpp
     core/Physics/src/Core/SystemMetrics.cpp
 )
@@ -99,6 +178,7 @@ set(TEST_SOURCES
     
     # --- Core & Utils ---
     core/Core/tests/test_simulation_manager.cpp
+    core/Core/tests/test_time_manager.cpp
     core/Utils/tests/test_rotation2d.cpp
     
     # --- IO ---
@@ -144,26 +224,25 @@ endif()
 add_library(CoreLib STATIC ${CORE_SOURCES})
 set_target_properties(CoreLib PROPERTIES LINKER_LANGUAGE CXX)
 
-set(FASTMATH_SENSITIVE_SOURCES
-    core/Physics/src/Mechanics/MechanicsAssembler.cpp
-    core/Physics/src/Polarization/PolarizationAssembler.cpp
-    core/Physics/src/Fracture/FractureAssembler.cpp
-    core/Physics/src/Electrostatics/ElectrostaticsAssembler.cpp
-)
-set_source_files_properties(${FASTMATH_SENSITIVE_SOURCES} PROPERTIES COMPILE_OPTIONS "-fno-fast-math")
-
 target_include_directories(CoreLib PUBLIC 
+    ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/core
     ${GMSH_INCLUDE_DIR}
-    ${CHOLMOD_INCLUDE_DIR}
-    ${EIGEN_ROOT}
 )
 
-target_include_directories(CoreLib SYSTEM PUBLIC
-    "${TRACY_DIR}/public"
-)
+if(CHOLMOD_INCLUDE_DIR)
+    target_include_directories(CoreLib PUBLIC ${CHOLMOD_INCLUDE_DIR})
+endif()
 
-target_link_directories(CoreLib PUBLIC "${SUITESPARSE_ROOT}/lib")
+if(ENABLE_PROFILING AND TRACY_DIR)
+    target_include_directories(CoreLib SYSTEM PUBLIC
+        "${TRACY_DIR}/public"
+    )
+endif()
+
+if(SUITESPARSE_ROOT AND EXISTS "${SUITESPARSE_ROOT}/lib")
+    target_link_directories(CoreLib PUBLIC "${SUITESPARSE_ROOT}/lib")
+endif()
 
 target_compile_definitions(CoreLib PUBLIC 
     EIGEN_USE_CHOLMOD 
@@ -216,6 +295,9 @@ endif()
 
 if(ENABLE_PROFILING)
     target_compile_definitions(CoreLib PUBLIC TRACY_ENABLE)
+    if(WIN32)
+        target_link_libraries(CoreLib PUBLIC ws2_32 dbghelp)
+    endif()
 endif()
 
 if(OpenMP_CXX_FOUND)
@@ -226,14 +308,17 @@ target_link_libraries(CoreLib PUBLIC
     mimalloc
     ${GMSH_LIBRARY}
     PkgConfig::CHOLMOD
+    Eigen3::Eigen
 ) 
 
-target_compile_options(CoreLib PUBLIC -Wall -Wextra -Wpedantic)
-target_compile_options(CoreLib PUBLIC
-    $<$<CONFIG:Debug>:-O0 -g -fno-omit-frame-pointer>
-    $<$<CONFIG:Release>:-O3 -march=native -ffast-math>
-    $<$<CONFIG:RelWithDebInfo>:-O3 -march=native -ffast-math -g>
-)
+if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(CoreLib PUBLIC -Wall -Wextra -Wpedantic)
+    target_compile_options(CoreLib PUBLIC
+        $<$<CONFIG:Debug>:-O0 -g -fno-omit-frame-pointer>
+        $<$<CONFIG:Release>:-O3 -march=native -ffast-math>
+        $<$<CONFIG:RelWithDebInfo>:-O3 -march=native -ffast-math -g>
+    )
+endif()
 
 include(CheckIPOSupported)
 check_ipo_supported(RESULT ipo_supported)
@@ -243,20 +328,63 @@ if(ipo_supported AND CMAKE_BUILD_TYPE IN_LIST ipo_enabled_configs)
 endif()
 
 # ==============================================================================
-# CREATION DE L'EXECUTABLE (MAIN + TESTS)
+# CREATION DES EXECUTABLES (PRODUCTION ET TESTS)
 # ==============================================================================
-# L'exécutable compile main.cpp et la liste complète des tests, puis link la librairie CoreLib
-add_executable(PhaseFieldFerro core/Core/src/main.cpp ${TEST_SOURCES})
-
+# 1. Exécutable de production (simulation pure, sans code de test)
+add_executable(PhaseFieldFerro core/Core/src/main.cpp)
 target_link_libraries(PhaseFieldFerro PRIVATE CoreLib)
-set_target_properties(PhaseFieldFerro PROPERTIES
-    BUILD_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
-    INSTALL_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
-)
+
+if(NOT WIN32)
+    set_target_properties(PhaseFieldFerro PROPERTIES
+        BUILD_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
+        INSTALL_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
+    )
+endif()
 
 if(ipo_supported AND CMAKE_BUILD_TYPE IN_LIST ipo_enabled_configs)
     set_target_properties(PhaseFieldFerro PROPERTIES INTERPROCEDURAL_OPTIMIZATION TRUE)
 endif()
+
+# 2. Exécutable de tests dédié & intégration CTest
+enable_testing()
+add_executable(RunTests core/Tests/src/main_test.cpp ${TEST_SOURCES})
+target_link_libraries(RunTests PRIVATE CoreLib)
+
+if(NOT WIN32)
+    set_target_properties(RunTests PROPERTIES
+        BUILD_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
+        INSTALL_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
+    )
+endif()
+
+# Suite complète
+add_test(NAME AllUnitTests COMMAND RunTests)
+
+# Suites modulaires granulaires (filtrage par mot-clé)
+add_test(NAME Test_Mesh COMMAND RunTests --filter Mesh)
+add_test(NAME Test_ShapeFunctions COMMAND RunTests --filter ShapeFunctions)
+add_test(NAME Test_Quadrature COMMAND RunTests --filter Quadrature)
+add_test(NAME Test_GmshReader COMMAND RunTests --filter GmshReader)
+add_test(NAME Test_Materials COMMAND RunTests --filter Material)
+add_test(NAME Test_Polycrystal COMMAND RunTests --filter Polycrystal)
+add_test(NAME Test_Voronoi COMMAND RunTests --filter Voronoi)
+add_test(NAME Test_Physics_Equations COMMAND RunTests --filter Equation)
+add_test(NAME Test_SystemAssembler COMMAND RunTests --filter SystemAssembler)
+add_test(NAME Test_BoundaryManager COMMAND RunTests --filter BoundaryManager)
+add_test(NAME Test_Validation_Level0 COMMAND RunTests --filter "Validation Niv0")
+add_test(NAME Test_Validation_Level1 COMMAND RunTests --filter "Validation Niv1")
+add_test(NAME Test_Validation_Level2 COMMAND RunTests --filter "Validation Niv2")
+add_test(NAME Test_Validation_Level3 COMMAND RunTests --filter "Validation Niv3")
+add_test(NAME Test_TimeManager COMMAND RunTests --filter TimeManager)
+
+# ==============================================================================
+# INSTALLATION & PACKAGING
+# ==============================================================================
+include(GNUInstallDirs)
+install(TARGETS PhaseFieldFerro
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+)
+install(DIRECTORY input/ DESTINATION ${CMAKE_INSTALL_DATADIR}/PhaseFieldFerro/input OPTIONAL)
 
 add_custom_target(clean-output
     COMMAND ${CMAKE_COMMAND} -E remove_directory "${CMAKE_SOURCE_DIR}/output"

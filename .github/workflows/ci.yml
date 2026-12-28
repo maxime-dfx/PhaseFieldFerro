@@ -1,0 +1,72 @@
+name: CI - Build and Test
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build libeigen3-dev libsuitesparse-dev libgmsh-dev libmimalloc-dev libomp-dev
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_PROFILING=OFF \
+            -DUSE_PARDISO=OFF \
+            -DUSE_PETSC=OFF
+
+      - name: Build Project
+        run: cmake --build build -j$(nproc)
+
+      - name: Run Tests (CTest)
+        run: ctest --test-dir build --output-on-failure --verbose
+
+  build-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup MSYS2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            git
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-eigen3
+            mingw-w64-x86_64-suitesparse
+            mingw-w64-x86_64-gmsh
+            mingw-w64-x86_64-mimalloc
+            mingw-w64-x86_64-openmp
+
+      - name: Configure CMake
+        run: |
+          cmake -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DENABLE_PROFILING=OFF \
+            -DUSE_PARDISO=OFF \
+            -DUSE_PETSC=OFF
+
+      - name: Build Project
+        run: cmake --build build
+
+      - name: Run Tests (CTest)
+        run: ctest --test-dir build --output-on-failure
