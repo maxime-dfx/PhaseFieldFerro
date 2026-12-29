@@ -12,7 +12,7 @@
 #
 # Exemple :
 #   ./job_monitor.sh 12345
-#   ./job_monitor.sh 12345 --log ~/Min/logs/PhaseFieldFerro-12345.out --interval 10
+#   ./job_monitor.sh 12345 --log logs/PhaseFieldFerro-12345.out --interval 10
 # =============================================================================
 set -euo pipefail
 
@@ -37,12 +37,13 @@ fi
 
 # Si le chemin du log n'est pas donné, on tente de le deviner depuis le
 # format par défaut des scripts run_*.sh (%x-%j.out dans le dossier courant
-# ou ~/Min).
+# ou à la racine du dépôt).
 guess_log_path() {
     local job_name
     job_name=$(squeue -h -j "$JOB_ID" -o "%j" 2>/dev/null || true)
     [[ -z "$job_name" ]] && return 1
-    for dir in . "$HOME/Min" "$HOME/Min/logs"; do
+    local root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+    for dir in . "$root_dir" "$root_dir/logs"; do
         local candidate="$dir/${job_name}-${JOB_ID}.out"
         [[ -f "$candidate" ]] && { echo "$candidate"; return 0; }
     done

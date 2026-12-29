@@ -8,7 +8,7 @@
 # LoadStep,Time,U,W,Chi,Elec,Bulk,Surface,Total,Vmin,Vmax,SolveFailed
 # ==============================================================================
 
-if (!exists("csv")) csv = "run_job702//energies.csv"
+if (!exists("csv")) csv = "energies.csv"
 
 set datafile separator ","
 set key autotitle columnhead   # utilise l'entete comme legende

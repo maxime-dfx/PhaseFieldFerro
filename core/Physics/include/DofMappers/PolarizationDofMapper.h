@@ -4,7 +4,7 @@
 #include "Physics/include/State/FieldState.h"
 #include "Physics/include/DofMappers/PolarizationDofMap.h"
 #include "Mesh/include/Mesh.h"
-#include "Physics/Core/BoundaryManager.h"
+#include "Physics/include/Core/BoundaryManager.h"
 #include "Materials/Core/MaterialManager.h"
 #include "Materials/Microstructure/Polycrystal.h"
 #include "IO/include/Datafile.h"

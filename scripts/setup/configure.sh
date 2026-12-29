@@ -1,73 +1,63 @@
 #!/usr/bin/env bash
 # =============================================================================
-# configure.sh — Configure CMake pour PhaseFieldFerro
+# configure.sh — Portable CMake configuration helper for PhaseFieldFerro
 #
-# Ce script permet de générer rapidement des dossiers de build dédiés
-# selon les combinaisons de solveurs et de profilage choisies.
+# Options:
+#   --pardiso          Enable Intel MKL PARDISO LLT direct solver
+#   --petsc            Enable PETSc / Hypre BoomerAMG iterative solver
+#   --tracy            Enable Tracy real-time profiling
+#   --build-dir <dir>  Override output build directory
+#   -- <args...>       Extra CMake flags forwarded verbatim
 #
-# Options disponibles :
-#   --pardiso  : Active Intel MKL PARDISO (solveur direct)
-#   --petsc    : Active PETSc & Hypre (solveur itératif AMG/ILU/GMRES)
-#   --tracy    : Active le profilage Tracy
-#
-# Exemples d'usage :
-#   ./configure.sh                           -> build_standard (sans options)
-#   ./configure.sh --pardiso --petsc         -> build_pardiso_petsc (PROD max perf)
-#   ./configure.sh --tracy                   -> build_tracy
-#
-# Pour surcharger un chemin de dépendance (ex: Gmsh) :
-#   ./configure.sh --pardiso -- -DGMSH_ROOT=/autre/chemin
+# Examples:
+#   ./scripts/setup/configure.sh                     -> ./build
+#   ./scripts/setup/configure.sh --pardiso           -> ./build_pardiso
+#   ./scripts/setup/configure.sh --pardiso --tracy   -> ./build_pardiso_tracy
 # =============================================================================
 set -euo pipefail
 
-# Détection automatique du dossier racine (là où se trouve ce script)
-SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-# Valeurs par défaut
 USE_PARDISO="OFF"
 USE_PETSC="OFF"
 ENABLE_PROFILING="OFF"
+BUILD_DIR=""
 EXTRA_ARGS=()
 
-# Parsing des arguments
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --pardiso) USE_PARDISO="ON"; shift ;;
-        --petsc)   USE_PETSC="ON"; shift ;;
-        --tracy)   ENABLE_PROFILING="ON"; shift ;;
-        --)        shift; EXTRA_ARGS+=("$@"); break ;;
-        *)         echo "Argument inconnu: $1" >&2; exit 1 ;;
+        --pardiso)   USE_PARDISO="ON"; shift ;;
+        --petsc)     USE_PETSC="ON"; shift ;;
+        --tracy)     ENABLE_PROFILING="ON"; shift ;;
+        --build-dir) BUILD_DIR="$2"; shift 2 ;;
+        --)          shift; EXTRA_ARGS+=("$@"); break ;;
+        *)           echo "Unknown argument: $1" >&2; exit 1 ;;
     esac
 done
 
-# Construction dynamique du nom du dossier de build
-DIR_SUFFIX=""
-[[ "$USE_PARDISO" == "ON" ]] && DIR_SUFFIX="${DIR_SUFFIX}_pardiso"
-[[ "$USE_PETSC" == "ON" ]]   && DIR_SUFFIX="${DIR_SUFFIX}_petsc"
-[[ "$ENABLE_PROFILING" == "ON" ]] && DIR_SUFFIX="${DIR_SUFFIX}_tracy"
-
-# Détermination du répertoire cible
-if [[ -z "$DIR_SUFFIX" ]]; then
-    BUILD_DIR="$HOME/Min/build_standard"
-else
-    BUILD_DIR="$HOME/Min/build${DIR_SUFFIX}"
+if [[ -z "$BUILD_DIR" ]]; then
+    DIR_SUFFIX=""
+    [[ "$USE_PARDISO" == "ON" ]] && DIR_SUFFIX="${DIR_SUFFIX}_pardiso"
+    [[ "$USE_PETSC" == "ON" ]]   && DIR_SUFFIX="${DIR_SUFFIX}_petsc"
+    [[ "$ENABLE_PROFILING" == "ON" ]] && DIR_SUFFIX="${DIR_SUFFIX}_tracy"
+    BUILD_DIR="${PROJECT_ROOT}/build${DIR_SUFFIX}"
 fi
 
-echo "=== Configuration CMake ==="
-echo "Dossier source : $SRC_DIR"
-echo "Dossier cible  : $BUILD_DIR"
-echo "PARDISO        : $USE_PARDISO"
-echo "PETSc          : $USE_PETSC"
-echo "Profilage Tracy: $ENABLE_PROFILING"
-[[ ${#EXTRA_ARGS[@]} -gt 0 ]] && echo "Args suppl.    : ${EXTRA_ARGS[*]}"
+GENERATOR_ARGS=()
+if command -v ninja >/dev/null 2>&1; then
+    GENERATOR_ARGS=(-G Ninja)
+fi
+
+echo "=== CMake Configuration ==="
+echo "Source dir : $PROJECT_ROOT"
+echo "Build dir  : $BUILD_DIR"
+echo "PARDISO    : $USE_PARDISO"
+echo "PETSc      : $USE_PETSC"
+echo "Tracy      : $ENABLE_PROFILING"
+[[ ${#EXTRA_ARGS[@]} -gt 0 ]] && echo "Extra args : ${EXTRA_ARGS[*]}"
 echo "==========================="
 
-# Création et déplacement dans le dossier cible
-mkdir -p "$BUILD_DIR"
-cd "$BUILD_DIR"
-
-# Lancement de CMake
-cmake "$SRC_DIR" \
+cmake -S "$PROJECT_ROOT" -B "$BUILD_DIR" "${GENERATOR_ARGS[@]}" \
     -DCMAKE_BUILD_TYPE=Release \
     -DUSE_PARDISO="$USE_PARDISO" \
     -DUSE_PETSC="$USE_PETSC" \
@@ -75,5 +65,5 @@ cmake "$SRC_DIR" \
     "${EXTRA_ARGS[@]}"
 
 echo
-echo "Configuration terminée. Pour compiler :"
-echo "  cd $BUILD_DIR && make -j\$(nproc)"
+echo "Configuration complete. Build with:"
+echo "  cmake --build $BUILD_DIR -j"

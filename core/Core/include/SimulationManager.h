@@ -4,7 +4,7 @@
 #include "Mesh/include/Mesh.h"
 #include "IO/include/ResultsExporter.h"
 #include "Utils/include/Chrono.h"
-#include "Physics/Core/BoundaryManager.h"
+#include "Physics/include/Core/BoundaryManager.h"
 #include "Materials/Core/MaterialManager.h"
 #include "Materials/Microstructure/Polycrystal.h"
 

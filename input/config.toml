@@ -50,7 +50,7 @@ max_cutbacks_per_step = 6
 
 [mesh]
 calcul_mesh = true
-get_mesh_file = "../input/square.msh"
+get_mesh_file = ""
 n_x = 200
 n_y = 200
 L_x = 200.0

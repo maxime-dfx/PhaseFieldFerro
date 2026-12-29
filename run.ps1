@@ -1,11 +1,17 @@
 param(
-    [string]$Config = "input\config.toml"
+    [string]$Config = "input\config.toml",
+    [string]$MsysRoot = "C:\msys64"
 )
 
 $ErrorActionPreference = "Stop"
 
-# Configuration de l'environnement MSYS2 / MinGW64
-$env:PATH = "C:\msys64\mingw64\bin;C:\msys64\usr\bin;" + $env:PATH
+# MSYS2 / UCRT64 runtime libraries (matches GitHub Actions CI)
+$ucrtBin = Join-Path $MsysRoot "ucrt64\bin"
+$usrBin  = Join-Path $MsysRoot "usr\bin"
+if (Test-Path $ucrtBin) {
+    $env:PATH = "$ucrtBin;$usrBin;" + $env:PATH
+}
+if (-not $env:OPENBLAS_NUM_THREADS) { $env:OPENBLAS_NUM_THREADS = "1" }
 
 $projectRoot = $PSScriptRoot
 if ((Split-Path $projectRoot -Leaf) -eq "build") {
@@ -13,15 +19,15 @@ if ((Split-Path $projectRoot -Leaf) -eq "build") {
 }
 
 $buildDir = Join-Path $projectRoot "build"
-$exePath = Join-Path $buildDir "PhaseFieldFerro.exe"
+$exePath  = Join-Path $buildDir "PhaseFieldFerro.exe"
 
 if (-not (Test-Path $exePath)) {
-    Write-Host "[ERREUR] L'exécutable PhaseFieldFerro.exe n'existe pas encore." -ForegroundColor Red
-    Write-Host "Veuillez exécuter .\build.ps1 au préalable pour compiler le code." -ForegroundColor Yellow
+    Write-Host "[ERREUR] L'executable PhaseFieldFerro.exe n'existe pas encore." -ForegroundColor Red
+    Write-Host "Veuillez executer .\build.ps1 au prealable pour compiler le code." -ForegroundColor Yellow
     exit 1
 }
 
-# Résolution propre du chemin de configuration
+# Resolution propre du chemin de configuration
 $configPath = $Config
 if (-not [System.IO.Path]::IsPathRooted($configPath)) {
     if (Test-Path $configPath) {

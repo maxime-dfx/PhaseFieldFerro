@@ -1,29 +1,39 @@
-#!/bin/bash
+#!/usr/bin/env bash
 #SBATCH --partition=normal
 #SBATCH --job-name=PhaseFieldFerro
 #SBATCH --output=%x-%j.out
+#SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=16
 #SBATCH --time=12:00:00
-
+# =============================================================================
+# submit_job.sh — Unified SLURM job launcher for PhaseFieldFerro
+#
+# Usage:
+#   sbatch scripts/jobs/submit_job.sh [variant] [config.toml]
+#
+# Variants: standard | release | pardiso | tracy | pardiso_tracy | pardiso_petsc
+# =============================================================================
 set -euo pipefail
 
-# Définition des variables par défaut
-VARIANT="${1:-pardiso}" # pardiso, release, tracy, ou pardiso_tracy
-CONFIG="${2:-$HOME/Min/input/config.toml}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
-# Gestion de l'historique d'attachement des threads
+VARIANT="${1:-pardiso}"
+CONFIG="${2:-${PROJECT_ROOT}/input/config.toml}"
+CONFIG="$(readlink -f "$CONFIG")"
+
 if [[ "$VARIANT" == *"tracy"* ]]; then
-    export OMP_PROC_BIND=close
+    export OMP_PROC_BIND="${OMP_PROC_BIND:-close}"
 else
-    export OMP_PROC_BIND=spread
+    export OMP_PROC_BIND="${OMP_PROC_BIND:-spread}"
 fi
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-# On remonte d'un dossier car common_env.sh est maintenant dans setup/
-source "$SCRIPT_DIR/../setup/common_env.sh" "$VARIANT"
+# shellcheck disable=SC1091
+source "${SCRIPT_DIR}/../setup/common_env.sh" "$VARIANT"
 
-echo "Démarrage de la simulation ($VARIANT) sur $OMP_NUM_THREADS coeurs..."
-cd "$MIN_BUILD_DIR"
-"$MIN_BINARY" "$CONFIG"
-echo "Simulation terminée."
+echo "Starting PhaseFieldFerro ($VARIANT) on $OMP_NUM_THREADS threads (host: $(hostname))..."
+echo "Config: $CONFIG"
+cd "$PFF_BUILD_DIR"
+"$PFF_BINARY" "$CONFIG"
+echo "Simulation finished."

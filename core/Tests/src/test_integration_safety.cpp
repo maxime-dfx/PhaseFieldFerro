@@ -1,7 +1,7 @@
 #include "Tests/include/TestFramework.h"
 #include "IO/include/Datafile.h"
 #include "Mesh/include/Mesh.h"
-#include "Physics/Core/BoundaryManager.h"
+#include "Physics/include/Core/BoundaryManager.h"
 #include "Materials/Microstructure/Polycrystal.h"
 
 #include <fstream>

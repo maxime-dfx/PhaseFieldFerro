@@ -72,7 +72,7 @@ void Datafile::parse_simulation(const toml::table& config) {
 
 void Datafile::parse_mesh(const toml::table& config) {
     mesh.calcul_mesh = get_val<bool>(config, "mesh", "calcul_mesh", true);
-    mesh.get_mesh_file = get_val<std::string>(config, "mesh", "get_mesh_file", "../input/rectangle.msh");
+    mesh.get_mesh_file = get_val<std::string>(config, "mesh", "get_mesh_file", "");
     mesh.Lx = get_val<double>(config, "mesh", "L_x", 200.0);
     mesh.Ly = get_val<double>(config, "mesh", "L_y", 200.0);
     mesh.nx = get_val<int>(config, "mesh", "n_x", 200);
@@ -80,7 +80,7 @@ void Datafile::parse_mesh(const toml::table& config) {
     mesh.dx = mesh.Lx / mesh.nx;
     mesh.dy = mesh.Ly / mesh.ny;
     std::string type = get_val<std::string>(config, "mesh", "element_type", "TRIANGLE");
-    mesh.element_type = (type == "QUAD") ? ElementType::QUAD4 : ElementType::TRIANGLE3;
+    mesh.element_type = (type == "QUAD" || type == "QUAD4" || type == "Q4") ? ElementType::QUAD4 : ElementType::TRIANGLE3;
 }
 
 void Datafile::parse_chrono(const toml::table& config) {
@@ -96,7 +96,11 @@ void Datafile::parse_physics(const toml::table& config) {
     physics_toggle.polarization = get_val<bool>(config, "physics", "enable_polarization", true);
     physics_toggle.freeze_polarization = get_val<bool>(config, "physics", "freeze_polarization", false);
     physics_toggle.electrostatics = get_val<bool>(config, "physics", "enable_electrostatics", true);
-    physics_toggle.mechanics = get_val<bool>(config, "physics", "enable_mecanics", true);
+    if (auto node = config["physics"]["enable_mechanics"]) {
+        physics_toggle.mechanics = node.value<bool>().value_or(true);
+    } else {
+        physics_toggle.mechanics = get_val<bool>(config, "physics", "enable_mecanics", true);
+    }
     physics_toggle.fracture = get_val<bool>(config, "physics", "enable_fracture", true);
 
     auto parse_init = [&](const std::string& section, const std::string& key_type, const std::string& key_x, const std::string& key_y, const std::string& key_norm = "") {

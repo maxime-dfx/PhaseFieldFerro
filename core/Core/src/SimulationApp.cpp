@@ -7,7 +7,7 @@
 #include "Utils/include/Profiling.h"
 
 SimulationApp::SimulationApp(int argc, char* argv[]) {
-    m_config_file = (argc > 1) ? argv[1] : "../config.toml";
+    m_config_file = (argc > 1) ? argv[1] : "../input/config.toml";
 }
 
 void SimulationApp::setup() {

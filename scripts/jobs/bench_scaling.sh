@@ -73,6 +73,8 @@ run_one() {
     esac
 
     export OMP_NUM_THREADS="$threads"
+    export MKL_NUM_THREADS="$threads"
+    export OPENBLAS_NUM_THREADS=1
     export OMP_PROC_BIND=close
     export OMP_PLACES=cores
 
@@ -109,4 +111,4 @@ done
 echo "Terminé. Résultats bruts : $CSV"
 echo "Logs individuels dans   : $OUT_DIR/"
 echo
-echo "Pour visualiser : python3 plot_scaling.py $CSV"
+echo "Pour visualiser : python3 scripts/tools/plot_scaling.py $CSV"

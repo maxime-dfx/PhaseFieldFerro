@@ -7,7 +7,7 @@
 // =========================================================================
 // Tests GmshReader : parsing de fichiers .msh (format Gmsh ASCII v2). C'est
 // le chemin utilise en production quand mesh.calcul_mesh=false (maillage
-// externe charge depuis input/rectangle.msh), donc particulierement
+// externe charge depuis input/composite.msh), donc particulierement
 // sensible - contrairement a StructuredMeshGenerator, il n'etait couvert
 // par aucun test avant celui-ci.
 //

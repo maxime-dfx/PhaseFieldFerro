@@ -3,7 +3,7 @@
 #include "Physics/include/Core/PhysicsConcepts.h"
 #include "Physics/include/State/FieldState.h"
 #include "Mesh/include/Mesh.h"
-#include "Physics/Core/BoundaryManager.h"
+#include "Physics/include/Core/BoundaryManager.h"
 #include <vector>
 
 class MechanicsDofMapper : public IPhysicsDofMapper {

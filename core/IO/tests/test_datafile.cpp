@@ -44,3 +44,18 @@ TEST_CASE("Datafile : parse freeze_polarization et fracture.preconditioner_type"
     CHECK_TRUE(config.fracture.solver_type == "CG");
     CHECK_TRUE(config.fracture.preconditioner_type == "ICHOL");
 }
+
+TEST_CASE("Datafile : parse Q4/QUAD4 et alias enable_mechanics") {
+    std::string path = "test_io_datafile_aliases.toml";
+    std::ofstream out(path);
+    out << "[physics]\nenable_mechanics = false\n"
+        << "[mesh]\nL_x=1.0\nL_y=1.0\nn_x=2\nn_y=2\nelement_type=\"QUAD4\"\n"
+        << "[material]\n[crystal]\nnum_grains=1\n";
+    out.close();
+
+    Datafile config(path);
+    std::remove(path.c_str());
+
+    CHECK_TRUE(!config.physics_toggle.mechanics);
+    CHECK_TRUE(config.mesh.element_type == ElementType::QUAD4);
+}

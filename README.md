@@ -15,22 +15,29 @@ The solver couples four nonlinear PDE modules inside a staggered Gauss-Seidel / 
 - **Microstructures & Materials**: Single crystals, Voronoi polycrystals (`Polycrystal`), rotated crystalline tensors (`OrientedMaterial`), dual-band grain boundaries (`GrainBoundary`), and passive polymer/elastic phases (`PolymerElastic`, `PureElastic`).
 - **Time Integration**: Fixed-step or adaptive time-stepping with automatic cutback and state rollback (`TimeManager`).
 
-## Architecture
+## Repository Layout
 
 ```text
-core/
-├── Core/        # SimulationApp, SimulationManager, TimeManager
-├── Physics/     # PhysicsManager, SystemAssembler, Equations, Solvers, PostProcessors, SystemMetrics
-├── Materials/   # Constitutive models (Ferroelectric, GrainBoundary, PolymerElastic), Voronoi Polycrystal
-├── Mesh/        # T3/Q4/T6/Q8 reference elements, Gauss integration, Gmsh I/O
-├── IO/          # TOML configuration parser (toml11), VTK & CSV exporters
-├── Utils/       # Math utilities, 2D tensor rotations, optional PETSc/Tracy wrappers
-└── Tests/       # Unit, physics-level (L0–L3), and regression test suite (CTest)
+PhaseFieldFerro/
+├── core/
+│   ├── Core/        # SimulationApp, SimulationManager, TimeManager
+│   ├── Physics/     # PhysicsManager, SystemAssembler, Equations, Solvers, PostProcessors, SystemMetrics
+│   ├── Materials/   # Constitutive models (Ferroelectric, GrainBoundary, PolymerElastic), Voronoi Polycrystal
+│   ├── Mesh/        # T3/Q4/T6/Q8 reference elements, Gauss integration, Gmsh I/O
+│   ├── IO/          # TOML configuration parser (toml11), VTK & CSV exporters
+│   ├── Utils/       # Math utilities, 2D tensor rotations, optional PETSc/Tracy wrappers
+│   └── Tests/       # Unit, physics-level (L0–L3), and regression test suite (CTest)
+├── input/           # Benchmark configurations (config.toml, hysteresis.toml, composite.toml + composite.msh)
+├── scripts/
+│   ├── setup/       # Portable CMake configure & HPC environment helpers
+│   ├── jobs/        # SLURM job submission, monitoring, and thread/NUMA scaling scripts
+│   └── tools/       # Local benchmark runner, diagnostics, hysteresis & scaling plotters
+└── third_party/     # Bundled header-only toml11
 ```
 
 ## Dependencies
 
-- **CMake** (>= 3.15), **C++17 compiler** (GCC >= 9, Clang >= 10, MinGW-w64), **Ninja** or Make
+- **CMake** (>= 3.15), **C++17 compiler** (GCC >= 9, Clang >= 10, MinGW-w64 UCRT64), **Ninja** or Make
 - **OpenMP**
 - **Eigen3** (>= 3.3)
 - **SuiteSparse / CHOLMOD** (default sparse direct Cholesky solver via `Eigen::CholmodSupernodalLLT`)
@@ -38,11 +45,11 @@ core/
 - **mimalloc** (high-performance allocator)
 - *Optional*: **Intel MKL PARDISO LLT** (`-DUSE_PARDISO=ON`, auto-detected via `$MKLROOT` or system `libmkl-dev` — up to **5.9× faster** 80k-DOF factorizations and **1.5×–1.9× faster** full 200×200 runs), **PETSc/Hypre BoomerAMG** (`-DUSE_PETSC=ON`), **Tracy** (`-DENABLE_PROFILING=ON`)
 
-Custom dependency prefixes can be specified via `DEPS_ROOT` (defaults to `$HOME/dependances_pour_serveur` if present, otherwise standard system paths are used).
+Custom dependency prefixes on HPC clusters can be provided via the `DEPS_ROOT` environment variable or `-DDEPS_ROOT=/path/to/deps` (otherwise standard system paths are used).
 
 ## Build & Test
 
-### Linux / WSL2 (Ubuntu/Debian)
+### Linux / WSL2 (Ubuntu / Debian)
 
 ```bash
 sudo apt-get install -y cmake ninja-build libeigen3-dev libsuitesparse-dev libgmsh-dev libmimalloc-dev libomp-dev
@@ -59,10 +66,22 @@ cmake --build build-pardiso -j
 MKL_NUM_THREADS=4 OMP_NUM_THREADS=4 ctest --test-dir build-pardiso --output-on-failure
 ```
 
-### Windows (MSYS2 / MinGW64)
+### Windows (MSYS2 / UCRT64)
+
+Install dependencies in an **MSYS2 UCRT64** shell:
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja \
+    mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-eigen3 \
+    mingw-w64-ucrt-x86_64-suitesparse mingw-w64-ucrt-x86_64-gmsh \
+    mingw-w64-ucrt-x86_64-mimalloc
+```
+
+Then build and test from PowerShell:
 
 ```powershell
 .\build.ps1 -Test
+.\run.ps1 input\config.toml
 ```
 
 ### Selective Test Execution
@@ -102,7 +121,7 @@ python3 scripts/tools/run_abdollahi_2011_local.py \
     --jobs 3 --omp-threads 4 --save-freq 25
 ```
 
-> **Performance note (hybrid CPUs / OpenMP + BLAS / MKL):** Set `OPENBLAS_NUM_THREADS=1` when running CHOLMOD alongside OpenMP, and set `MKL_NUM_THREADS=$OMP_NUM_THREADS` when running multiple MKL PARDISO jobs in parallel to prevent nested thread oversubscription.
+> **Performance note (OpenMP + BLAS / MKL):** Set `OPENBLAS_NUM_THREADS=1` when running CHOLMOD alongside OpenMP, and set `MKL_NUM_THREADS=$OMP_NUM_THREADS` when running multiple MKL PARDISO jobs in parallel to prevent nested thread oversubscription.
 
 ## Build Options
 
@@ -120,4 +139,6 @@ python3 scripts/tools/run_abdollahi_2011_local.py \
 
 ## License
 
-This project is licensed under the MIT License — see [LICENSE](LICENSE).
+Copyright © 2026 Zhejiang University. All rights reserved.
+
+Developed by Maxime Defaux during a research internship in the group of Prof. Jie Wang at Zhejiang University (ZJU). See [LICENSE](LICENSE) for full terms.

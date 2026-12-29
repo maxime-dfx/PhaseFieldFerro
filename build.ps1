@@ -1,12 +1,17 @@
 param(
     [switch]$Test,
-    [switch]$Clean
+    [switch]$Clean,
+    [string]$MsysRoot = "C:\msys64"
 )
 
 $ErrorActionPreference = "Stop"
 
-# Configuration de l'environnement MSYS2 / MinGW64
-$env:PATH = "C:\msys64\mingw64\bin;C:\msys64\usr\bin;" + $env:PATH
+# MSYS2 / UCRT64 toolchain environment (matches GitHub Actions CI)
+$ucrtBin = Join-Path $MsysRoot "ucrt64\bin"
+$usrBin  = Join-Path $MsysRoot "usr\bin"
+if (Test-Path $ucrtBin) {
+    $env:PATH = "$ucrtBin;$usrBin;" + $env:PATH
+}
 
 $projectRoot = $PSScriptRoot
 if ((Split-Path $projectRoot -Leaf) -eq "build") {
@@ -15,7 +20,7 @@ if ((Split-Path $projectRoot -Leaf) -eq "build") {
 $buildDir = Join-Path $projectRoot "build"
 
 if (-not (Test-Path $buildDir)) {
-    Write-Host "[CMAKE] Création du dossier build et configuration initiale..." -ForegroundColor Cyan
+    Write-Host "[CMAKE] Creation du dossier build et configuration initiale..." -ForegroundColor Cyan
     New-Item -ItemType Directory -Path $buildDir | Out-Null
     Push-Location $buildDir
     try {
@@ -36,15 +41,16 @@ try {
     ninja
 
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "[ERREUR] Échec de la compilation." -ForegroundColor Red
+        Write-Host "[ERREUR] Echec de la compilation." -ForegroundColor Red
         exit 1
     }
 
-    Write-Host "[BUILD] Compilation réussie avec succès !" -ForegroundColor Green
+    Write-Host "[BUILD] Compilation reussie !" -ForegroundColor Green
 
     if ($Test) {
         Write-Host "[TEST] Lancement de la suite de tests CTest..." -ForegroundColor Magenta
-        ctest -j8 --output-on-failure
+        if (-not $env:OPENBLAS_NUM_THREADS) { $env:OPENBLAS_NUM_THREADS = "1" }
+        ctest -j4 --output-on-failure
     }
 } finally {
     Pop-Location

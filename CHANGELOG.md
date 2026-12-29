@@ -21,8 +21,19 @@ All notable changes to **PhaseFieldFerro** are documented in this file.
   - Kept `use_anderson = false` and `lazy_refactor_tol = 0.02` as defaults to preserve exact Algorithm 1 TDGL bifurcation paths on multi-well ferroelectric domain switching; enabling `use_anderson = true` further accelerates single-phase / brittle fracture (~24% faster with fewer non-convergences).
 - **Parallel MKL thread hygiene (`scripts/tools/run_abdollahi_2011_local.py`)**: Propagates `MKL_NUM_THREADS` alongside `OMP_NUM_THREADS` to prevent nested thread oversubscription across concurrent runs.
 
+### Repository Hygiene, Portability & CI
+- **Windows CI (`UCRT64`) & PowerShell scripts**: Switched `.github/workflows/ci.yml`, `build.ps1`, and `run.ps1` to MSYS2 `UCRT64` (full green Linux + Windows CI) and enforced `OPENBLAS_NUM_THREADS=1`.
+- **Codebase & TOML parsing cleanup**:
+  - Removed legacy forwarding stub `core/Physics/Core/BoundaryManager.h` and updated includes directly to `Physics/include/Core/BoundaryManager.h`.
+  - Fixed default CLI config path (`../input/config.toml`), added `"QUAD4"`/`"Q4"` element type parsing, and added backward-compatible `enable_mechanics` TOML alias alongside `enable_mecanics`.
+  - Normalized mixed CRLF/LF line endings across `core/` and added `.gitattributes`.
+- **CMake, scripts & inputs cleanup**:
+  - Removed all hardcoded personal/cluster paths (`C:/Users/amorvan/...`, `$HOME/Min`, `$HOME/dependances_pour_serveur`, `run_job*`) from `CMakeLists.txt`, `scripts/setup/`, `scripts/jobs/`, and `scripts/tools/`.
+  - Removed obsolete/broken cluster scripts (`clean_deps.sh`, `clean_min.sh`, redundant `run*.sh`, personal Tracy smoke-test) and unused legacy inputs (`rectangle.msh`, `rectangle.msh.mesh`, legacy `Niveau0.toml` / `Validation*.toml`).
+  - Aligned `README.md` license statement with `LICENSE` (Zhejiang University — All Rights Reserved).
+
 ### Verification & Equivalence vs v1.5.0
-- Expanded CTest suite to **17 suites (94/94 tests)** with `Test_Solvers_V16` (`test_anderson_accelerator.cpp`) testing `AndersonAccelerator`, `OpenMPDiagonalCGSolver`, `compute_element_rhs` equivalence, and v1.6 TOML parsing — 100% passing on both `CHOLMOD` and `MKL PARDISO`.
+- Expanded CTest suite to **17 suites (95/95 tests)** with `Test_Solvers_V16` (`test_anderson_accelerator.cpp`) testing `AndersonAccelerator`, `OpenMPDiagonalCGSolver`, `compute_element_rhs` equivalence, and v1.6 TOML parsing — 100% passing on both `CHOLMOD` and `MKL PARDISO`.
 - Re-validated all **8 full `200×200` (80,000-triangle) Abdollahi & Arias (2011) benchmarks** against `v1.5.0`:
   - **0 failed solves** across 800 load steps; exact match on $t_{\text{init}}$, $t_{50\%}$, and surface energy curves (**MAE `0.0004% – 0.0183%`** across all 8 cases).
   - Real full-run wall-clock speedup of **1.46× – 1.92×** (at 4 threads; **4.66×** vs pre-v1.5 `SimplicialLDLT`) and **3.27× per active cracking Picard iteration**.

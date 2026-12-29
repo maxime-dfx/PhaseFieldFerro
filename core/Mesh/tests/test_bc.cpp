@@ -1,7 +1,7 @@
 #include "Tests/include/TestFramework.h"
 #include "Mesh/include/Mesh.h"
 #include "Mesh/include/MeshGenerators.h"
-#include "Physics/Core/BoundaryManager.h"
+#include "Physics/include/Core/BoundaryManager.h"
 #include "IO/include/ConfigTypes.h"
 #include <memory>
 

@@ -24,22 +24,18 @@ endif()
 # ==============================================================================
 if(DEFINED ENV{DEPS_ROOT})
     set(DEPS_ROOT_DEFAULT "$ENV{DEPS_ROOT}")
-elseif(EXISTS "$ENV{HOME}/dependances_pour_serveur")
-    set(DEPS_ROOT_DEFAULT "$ENV{HOME}/dependances_pour_serveur")
 else()
     set(DEPS_ROOT_DEFAULT "")
 endif()
 
-set(DEPS_ROOT "${DEPS_ROOT_DEFAULT}" 
-    CACHE PATH "Racine absolue du dossier des dependances (optionnel si installees dans le systeme)")
+set(DEPS_ROOT "${DEPS_ROOT_DEFAULT}"
+    CACHE PATH "Optional custom dependency prefix (leave empty to use system packages)")
 
 if(NOT TRACY_DIR)
     if(DEFINED ENV{TRACY_DIR} AND EXISTS "$ENV{TRACY_DIR}")
         set(TRACY_DIR "$ENV{TRACY_DIR}")
     elseif(DEPS_ROOT AND EXISTS "${DEPS_ROOT}/src/tracy-0.13.1-src")
         set(TRACY_DIR "${DEPS_ROOT}/src/tracy-0.13.1-src")
-    elseif(EXISTS "C:/Users/amorvan/Documents/Logiciel/Tracy/tracy")
-        set(TRACY_DIR "C:/Users/amorvan/Documents/Logiciel/Tracy/tracy")
     endif()
 endif()
 
@@ -289,7 +285,7 @@ endif()
 
 if(USE_PETSC)
     if(NOT EXISTS "${PETSC_ROOT}/include/petscksp.h")
-        message(FATAL_ERROR "USE_PETSC=ON mais PETSc introuvable dans ${PETSC_ROOT}. Lancer scripts/build_petsc.sh d'abord.")
+        message(FATAL_ERROR "USE_PETSC=ON mais PETSc introuvable dans ${PETSC_ROOT}. Specifier -DPETSC_ROOT=<chemin> ou -DDEPS_ROOT=<chemin>.")
     endif()
     message(STATUS "PETSc/Hypre active - PETSC_ROOT = ${PETSC_ROOT}")
 
@@ -350,7 +346,7 @@ endif()
 add_executable(PhaseFieldFerro core/Core/src/main.cpp)
 target_link_libraries(PhaseFieldFerro PRIVATE CoreLib)
 
-if(NOT WIN32)
+if(NOT WIN32 AND DEPS_ROOT)
     set_target_properties(PhaseFieldFerro PROPERTIES
         BUILD_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
         INSTALL_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
@@ -366,7 +362,7 @@ enable_testing()
 add_executable(RunTests core/Tests/src/main_test.cpp ${TEST_SOURCES})
 target_link_libraries(RunTests PRIVATE CoreLib)
 
-if(NOT WIN32)
+if(NOT WIN32 AND DEPS_ROOT)
     set_target_properties(RunTests PROPERTIES
         BUILD_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"
         INSTALL_RPATH "${GMSH_ROOT}/lib;${SUITESPARSE_ROOT}/lib;${MIMALLOC_ROOT}/lib;${PETSC_ROOT}/lib"

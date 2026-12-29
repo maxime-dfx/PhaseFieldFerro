@@ -8,7 +8,7 @@ int main(int argc, char* argv[]) {
         std::cout << "PhaseFieldFerro - Moteur de simulation element fini ferroelectrique & fracture\n"
                   << "Usage: PhaseFieldFerro [options] [config.toml]\n\n"
                   << "Arguments:\n"
-                  << "  config.toml      Chemin vers le fichier de configuration TOML (defaut: ../config.toml)\n\n"
+                  << "  config.toml      Chemin vers le fichier de configuration TOML (defaut: ../input/config.toml)\n\n"
                   << "Options:\n"
                   << "  -h, --help       Affiche ce message d'aide et quitte\n";
         return EXIT_SUCCESS;
