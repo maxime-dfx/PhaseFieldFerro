@@ -44,18 +44,17 @@ jobs:
       - name: Setup MSYS2
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
             git
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-eigen3
-            mingw-w64-x86_64-suitesparse
-            mingw-w64-x86_64-gmsh
-            mingw-w64-x86_64-mimalloc
-            mingw-w64-x86_64-openmp
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-eigen3
+            mingw-w64-ucrt-x86_64-suitesparse
+            mingw-w64-ucrt-x86_64-gmsh
+            mingw-w64-ucrt-x86_64-mimalloc
 
       - name: Configure CMake
         run: |
@@ -66,7 +65,10 @@ jobs:
             -DUSE_PETSC=OFF
 
       - name: Build Project
-        run: cmake --build build
+        run: cmake --build build -j
 
       - name: Run Tests (CTest)
-        run: ctest --test-dir build --output-on-failure
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "4"
+        run: ctest --test-dir build --output-on-failure --verbose
