@@ -66,14 +66,17 @@ public:
         const PhysicsState& state,
         const Mesh& mesh,
         bool assemble_matrix = true,
-        double* cached_max_diag = nullptr)
+        double* cached_max_diag = nullptr,
+        std::vector<long>* diag_csr_indices = nullptr)
     {
         if (is_first_assembly) {
             assemble_initial_triplets(num_elements, num_dofs_total, K_global, F_global,
-                                       csr_mapping, equation, active_bcs, state, mesh, cached_max_diag);
+                                       csr_mapping, equation, active_bcs, state, mesh,
+                                       cached_max_diag, diag_csr_indices);
         } else if (assemble_matrix) {
             assemble_fast_csr_bypass(num_elements, num_dofs_total, K_global, F_global,
-                                      csr_mapping, equation, active_bcs, state, mesh, cached_max_diag);
+                                      csr_mapping, equation, active_bcs, state, mesh,
+                                      cached_max_diag, diag_csr_indices);
         } else {
             assemble_rhs_only(num_elements, num_dofs_total, F_global,
                               equation, active_bcs, state, mesh,
@@ -114,21 +117,47 @@ private:
         equation.compute_element_matrices(ctx, state, K_local, F_local, global_dofs);
     }
 
+    template <typename EquationType>
+    FORCE_INLINE static void compute_local_rhs(int i, const Mesh& mesh, const EquationType& equation,
+                               const PhysicsState& state,
+                               Eigen::VectorXd& F_local, std::vector<int>& global_dofs) {
+        const Element& elem = mesh.get_elements()[i];
+        auto coords = mesh.get_element_coords(i);
+        const int material_id = elem.ref_tag;
+
+        ElementContext ctx{elem, coords, i, material_id, mesh};
+
+        F_local.setZero();
+        global_dofs.clear();
+
+        equation.compute_element_rhs(ctx, state, F_local, global_dofs);
+    }
+
     // --- Application des Conditions aux Limites ---
     static void apply_bcs(double max_diag, const Eigen::VectorXd& diag_global,
                            std::vector<Eigen::Triplet<double>>& triplets, Eigen::VectorXd& F,
                            double* val_ptr, const int* outer_ptr, const int* inner_ptr,
-                           const std::vector<FlattenedBC>& active_bcs) {
+                           const std::vector<FlattenedBC>& active_bcs,
+                           const std::vector<long>* diag_csr_indices = nullptr) {
         const double penalty = max_diag * 1e5;
+        const bool has_diag_cache = (diag_csr_indices != nullptr && !diag_csr_indices->empty());
         for (const auto& bc : active_bcs) {
             if (bc.is_dirichlet) {
                 if (val_ptr == nullptr) triplets.emplace_back(bc.global_dof, bc.global_dof, penalty);
-                else val_ptr[find_diag_index(bc.global_dof, outer_ptr, inner_ptr)] += penalty;
+                else {
+                    const long d_idx = has_diag_cache ? (*diag_csr_indices)[bc.global_dof]
+                                                      : find_diag_index(bc.global_dof, outer_ptr, inner_ptr);
+                    val_ptr[d_idx] += penalty;
+                }
 
                 F(bc.global_dof) += penalty * bc.value;
             } else if (std::abs(diag_global(bc.global_dof)) < 1e-12) {
                  if (val_ptr == nullptr) triplets.emplace_back(bc.global_dof, bc.global_dof, 1.0);
-                 else val_ptr[find_diag_index(bc.global_dof, outer_ptr, inner_ptr)] = 1.0;
+                 else {
+                     const long d_idx = has_diag_cache ? (*diag_csr_indices)[bc.global_dof]
+                                                       : find_diag_index(bc.global_dof, outer_ptr, inner_ptr);
+                     val_ptr[d_idx] = 1.0;
+                 }
 
                  F(bc.global_dof) = 0.0;
             }
@@ -142,7 +171,8 @@ private:
         Eigen::VectorXd& F_global, std::vector<long>& csr_mapping,
         const EquationType& equation, const std::vector<FlattenedBC>& active_bcs,
         const PhysicsState& state, const Mesh& mesh,
-        double* cached_max_diag = nullptr)
+        double* cached_max_diag = nullptr,
+        std::vector<long>* diag_csr_indices = nullptr)
     {
         // Nom et couleur injectes statiquement a la compilation !
         PROFILE_ZONE_NC(EquationType::ZoneAssemblySlow, EquationType::Color);
@@ -214,8 +244,16 @@ private:
         K_global.setFromTriplets(all_triplets.begin(), all_triplets.end());
         K_global.makeCompressed();
 
-        // === CREATION DU CACHE CSR (sans aucun recalcul physique !) ===
-        csr_mapping.assign(num_elements * MAX_LOCAL_DOFS * MAX_LOCAL_DOFS, -1);
+        // === CREATION DU CACHE CSR COMPACT (stride reel max_n_local -> tient en cache L3 !) ===
+        int max_n_local = 1;
+        for (int i = 0; i < num_elements; ++i) {
+            if (element_num_dofs[i] > max_n_local) max_n_local = element_num_dofs[i];
+        }
+        const size_t stride = static_cast<size_t>(max_n_local);
+        const size_t stride2 = stride * stride;
+        // Dernier slot stocke la valeur de stride pour assemble_fast_csr_bypass
+        csr_mapping.assign(static_cast<size_t>(num_elements) * stride2 + 1, -1);
+        csr_mapping.back() = static_cast<long>(stride);
         const int* outer_ptr = K_global.outerIndexPtr();
         const int* inner_ptr = K_global.innerIndexPtr();
 
@@ -223,12 +261,21 @@ private:
         for (int i = 0; i < num_elements; ++i) {
             const int n_local = element_num_dofs[i];
             const int* dofs = &element_dofs[i * MAX_LOCAL_DOFS];
+            const size_t base = static_cast<size_t>(i) * stride2;
 
             for (int a = 0; a < n_local; ++a) {
                 for (int b = 0; b < n_local; ++b) {
                     long idx = find_csr_index(dofs[a], dofs[b], outer_ptr, inner_ptr);
-                    csr_mapping[i * MAX_LOCAL_DOFS * MAX_LOCAL_DOFS + a * MAX_LOCAL_DOFS + b] = idx;
+                    csr_mapping[base + static_cast<size_t>(a) * stride + static_cast<size_t>(b)] = idx;
                 }
+            }
+        }
+
+        if (diag_csr_indices) {
+            diag_csr_indices->resize(num_dofs_total);
+            #pragma omp parallel for schedule(static)
+            for (int dof = 0; dof < num_dofs_total; ++dof) {
+                (*diag_csr_indices)[dof] = find_diag_index(dof, outer_ptr, inner_ptr);
             }
         }
     }
@@ -239,7 +286,8 @@ private:
         Eigen::VectorXd& F_global, const std::vector<long>& csr_mapping,
         const EquationType& equation, const std::vector<FlattenedBC>& active_bcs,
         const PhysicsState& state, const Mesh& mesh,
-        double* cached_max_diag = nullptr)
+        double* cached_max_diag = nullptr,
+        const std::vector<long>* diag_csr_indices = nullptr)
     {
         // Nom et couleur injectes statiquement a la compilation !
         PROFILE_ZONE_NC(EquationType::ZoneAssemblyFast, EquationType::Color);
@@ -252,16 +300,26 @@ private:
         const int* outer_ptr = K_global.outerIndexPtr();
         const int* inner_ptr = K_global.innerIndexPtr();
 
-        std::fill(val_ptr, val_ptr + K_global.nonZeros(), 0.0);
+        const size_t nnz = static_cast<size_t>(K_global.nonZeros());
+        #pragma omp parallel for schedule(static)
+        for (size_t k = 0; k < nnz; ++k) {
+            val_ptr[k] = 0.0;
+        }
+
+        const size_t stride = (!csr_mapping.empty() && csr_mapping.back() > 0)
+            ? static_cast<size_t>(csr_mapping.back())
+            : static_cast<size_t>(MAX_LOCAL_DOFS);
+        const size_t stride2 = stride * stride;
+        const int local_dim = static_cast<int>(stride);
 
         const auto& color_groups = mesh.get_color_groups();
 
         #pragma omp parallel
         {
-            Eigen::MatrixXd K_local = Eigen::MatrixXd::Zero(MAX_LOCAL_DOFS, MAX_LOCAL_DOFS);
-            Eigen::VectorXd F_local = Eigen::VectorXd::Zero(MAX_LOCAL_DOFS);
+            Eigen::MatrixXd K_local = Eigen::MatrixXd::Zero(local_dim, local_dim);
+            Eigen::VectorXd F_local = Eigen::VectorXd::Zero(local_dim);
             std::vector<int> global_dofs;
-            global_dofs.reserve(MAX_LOCAL_DOFS);
+            global_dofs.reserve(stride);
 
             for (size_t c = 0; c < color_groups.size(); ++c) {
                 const auto& group = color_groups[c];
@@ -272,30 +330,40 @@ private:
 
                     compute_local(i, mesh, equation, state, K_local, F_local, global_dofs);
                     const int n_local = static_cast<int>(global_dofs.size());
+                    const size_t base = static_cast<size_t>(i) * stride2;
 
                     for (int a = 0; a < n_local; ++a) {
                         const int gi = global_dofs[a];
-
                         F_global(gi) += F_local(a);
+                        const long* row_map = &csr_mapping[base + static_cast<size_t>(a) * stride];
 
                         for (int b = 0; b < n_local; ++b) {
-                            const long ptr_idx = csr_mapping[i * MAX_LOCAL_DOFS * MAX_LOCAL_DOFS + a * MAX_LOCAL_DOFS + b];
-                            val_ptr[ptr_idx] += K_local(a, b);
+                            val_ptr[row_map[b]] += K_local(a, b);
                         }
                     }
                 }
             }
         }
 
-        Eigen::VectorXd diag_global = Eigen::VectorXd::Zero(num_dofs_total);
+        Eigen::VectorXd diag_global(num_dofs_total);
+        double max_diag = 0.0;
+        const bool has_diag_cache = (diag_csr_indices != nullptr &&
+                                     static_cast<int>(diag_csr_indices->size()) == num_dofs_total);
+        #pragma omp parallel for schedule(static) reduction(max:max_diag)
         for (int dof = 0; dof < num_dofs_total; ++dof) {
-            diag_global(dof) = val_ptr[find_diag_index(dof, outer_ptr, inner_ptr)];
+            const long d_idx = has_diag_cache ? (*diag_csr_indices)[dof]
+                                              : find_diag_index(dof, outer_ptr, inner_ptr);
+            const double d_val = val_ptr[d_idx];
+            diag_global(dof) = d_val;
+            const double ad = std::abs(d_val);
+            if (ad > max_diag) max_diag = ad;
         }
 
-        const double max_diag = num_dofs_total > 0 ? diag_global.cwiseAbs().maxCoeff() : 1.0;
+        if (num_dofs_total == 0) max_diag = 1.0;
         if (cached_max_diag) *cached_max_diag = max_diag;
         std::vector<Eigen::Triplet<double>> unused;
-        apply_bcs(max_diag, diag_global, unused, F_global, val_ptr, outer_ptr, inner_ptr, active_bcs);
+        apply_bcs(max_diag, diag_global, unused, F_global, val_ptr, outer_ptr, inner_ptr,
+                  active_bcs, has_diag_cache ? diag_csr_indices : nullptr);
     }
 
     // --- Algorithme 3 : Assemblage RHS seul (Matrice K inchangee et conservee) ---
@@ -316,12 +384,11 @@ private:
         const auto& color_groups = mesh.get_color_groups();
 
         if (color_groups.empty()) {
-            Eigen::MatrixXd K_local = Eigen::MatrixXd::Zero(MAX_LOCAL_DOFS, MAX_LOCAL_DOFS);
             Eigen::VectorXd F_local = Eigen::VectorXd::Zero(MAX_LOCAL_DOFS);
             std::vector<int> global_dofs;
             global_dofs.reserve(MAX_LOCAL_DOFS);
             for (int i = 0; i < num_elements; ++i) {
-                compute_local(i, mesh, equation, state, K_local, F_local, global_dofs);
+                compute_local_rhs(i, mesh, equation, state, F_local, global_dofs);
                 const int n_local = static_cast<int>(global_dofs.size());
                 for (int a = 0; a < n_local; ++a) {
                     F_global(global_dofs[a]) += F_local(a);
@@ -330,7 +397,6 @@ private:
         } else {
             #pragma omp parallel
             {
-                Eigen::MatrixXd K_local = Eigen::MatrixXd::Zero(MAX_LOCAL_DOFS, MAX_LOCAL_DOFS);
                 Eigen::VectorXd F_local = Eigen::VectorXd::Zero(MAX_LOCAL_DOFS);
                 std::vector<int> global_dofs;
                 global_dofs.reserve(MAX_LOCAL_DOFS);
@@ -342,7 +408,7 @@ private:
                     for (size_t idx = 0; idx < group.size(); ++idx) {
                         int i = group[idx];
 
-                        compute_local(i, mesh, equation, state, K_local, F_local, global_dofs);
+                        compute_local_rhs(i, mesh, equation, state, F_local, global_dofs);
                         const int n_local = static_cast<int>(global_dofs.size());
 
                         for (int a = 0; a < n_local; ++a) {

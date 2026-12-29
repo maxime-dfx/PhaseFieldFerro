@@ -2,7 +2,7 @@
 
 [![CI - Build and Test](https://github.com/maxime-dfx/PhaseFieldFerro/actions/workflows/ci.yml/badge.svg)](https://github.com/maxime-dfx/PhaseFieldFerro/actions/workflows/ci.yml)
 
-**PhaseFieldFerro** (v1.5.0) is a modular C++17 finite element simulation engine for strongly coupled ferroelectric domain evolution and phase-field fracture, based on the thermodynamic framework of Abdollahi & Arias (2011) and extended to polycrystalline microstructures, grain boundaries, and piezocomposites.
+**PhaseFieldFerro** (v1.6.0) is a modular C++17 finite element simulation engine for strongly coupled ferroelectric domain evolution and phase-field fracture, based on the thermodynamic framework of Abdollahi & Arias (2011) and extended to polycrystalline microstructures, grain boundaries, and piezocomposites.
 
 ## Physics & Capabilities
 
@@ -36,7 +36,7 @@ core/
 - **SuiteSparse / CHOLMOD** (default sparse direct Cholesky solver via `Eigen::CholmodSupernodalLLT`)
 - **Gmsh SDK** (mesh generation and `.msh` reading)
 - **mimalloc** (high-performance allocator)
-- *Optional*: **Intel MKL PARDISO** (`-DUSE_PARDISO=ON`), **PETSc/Hypre BoomerAMG** (`-DUSE_PETSC=ON`), **Tracy** (`-DENABLE_PROFILING=ON`)
+- *Optional*: **Intel MKL PARDISO LLT** (`-DUSE_PARDISO=ON`, auto-detected via `$MKLROOT` or system `libmkl-dev` — up to **5.9× faster** 80k-DOF factorizations and **1.5×–1.9× faster** full 200×200 runs), **PETSc/Hypre BoomerAMG** (`-DUSE_PETSC=ON`), **Tracy** (`-DENABLE_PROFILING=ON`)
 
 Custom dependency prefixes can be specified via `DEPS_ROOT` (defaults to `$HOME/dependances_pour_serveur` if present, otherwise standard system paths are used).
 
@@ -47,9 +47,16 @@ Custom dependency prefixes can be specified via `DEPS_ROOT` (defaults to `$HOME/
 ```bash
 sudo apt-get install -y cmake ninja-build libeigen3-dev libsuitesparse-dev libgmsh-dev libmimalloc-dev libomp-dev
 
+# Standard build (SuiteSparse CHOLMOD)
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
 ctest --test-dir build --output-on-failure --verbose
+
+# High-performance build with Intel MKL PARDISO LLT (recommended on Intel CPUs)
+sudo apt-get install -y libmkl-dev
+cmake -B build-pardiso -G Ninja -DCMAKE_BUILD_TYPE=Release -DUSE_PARDISO=ON
+cmake --build build-pardiso -j
+MKL_NUM_THREADS=4 OMP_NUM_THREADS=4 ctest --test-dir build-pardiso --output-on-failure
 ```
 
 ### Windows (MSYS2 / MinGW64)
@@ -95,7 +102,7 @@ python3 scripts/tools/run_abdollahi_2011_local.py \
     --jobs 3 --omp-threads 4 --save-freq 25
 ```
 
-> **Performance note (hybrid CPUs / OpenMP + BLAS):** Set `OPENBLAS_NUM_THREADS=1` when running CHOLMOD alongside OpenMP to avoid nested thread contention, and avoid oversubscribing logical cores across concurrent runs.
+> **Performance note (hybrid CPUs / OpenMP + BLAS / MKL):** Set `OPENBLAS_NUM_THREADS=1` when running CHOLMOD alongside OpenMP, and set `MKL_NUM_THREADS=$OMP_NUM_THREADS` when running multiple MKL PARDISO jobs in parallel to prevent nested thread oversubscription.
 
 ## Build Options
 

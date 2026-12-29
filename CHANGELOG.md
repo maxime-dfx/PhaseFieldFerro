@@ -2,6 +2,31 @@
 
 All notable changes to **PhaseFieldFerro** are documented in this file.
 
+## [1.6.0] - 2026-12-29
+
+### Performance & Numerical Solvers
+- **Intel MKL PARDISO LLT direct solver (`DirectSolver.h`, `CMakeLists.txt`)**:
+  - Upgraded `USE_PARDISO=ON` from indefinite `PardisoLDLT` to SPD Cholesky `Eigen::PardisoLLT` with `iparm[7] = 0` (disabling redundant 2-step iterative refinement on SPD solves), `iparm[1] = 2` (METIS), and `iparm[23] = 1, iparm[24] = 1` (two-level parallel factorization & solve).
+  - Added automatic system `libmkl-dev` detection in `CMakeLists.txt` (in addition to `$MKLROOT` on HPC clusters).
+  - Cuts 80k-DOF `Mechanics` factorization from `114.5 ms` (CHOLMOD) to `19.3 ms` (**5.9× faster**) and direct solves by **2.85×–3.67×**.
+- **Zero-copy OpenMP parallel Conjugate Gradient (`OpenMPDiagonalCGSolver` in `CGSolver.h`, `SolverFactory.h`)**:
+  - Exploits symmetric storage ($K = K^T$) to run lock-free parallel CSR SpMV, preconditioned dot products, and AXPY inside a single OpenMP parallel region with pre-allocated scratch buffers (zero heap allocations per solve).
+  - Cuts `Fracture` CG solve time by **2.0×**.
+- **L3-cache-resident compact CSR mapping & fast RHS-only assembly (`SystemAssembler.h`, `MechanicsEquation.h`, `ElectrostaticsEquation.h`, `PolarizationDofMapper.h`)**:
+  - Compacted `csr_mapping` from fixed `16×16` stride (`655 MB` across 4 modules on 80k triangles) to actual element DOF stride (`57.6 MB` — **11.4× less RAM**, L3-cache resident) and cached diagonal CSR indices (`diag_csr_indices`) once on first assembly.
+  - Added `compute_element_rhs()` fast path on `MechanicsEquation` and `ElectrostaticsEquation` to skip computing `K_local` during RHS-only Modified Picard iterations (**~2× faster** RHS assembly).
+  - Cached non-ferroelectric / grain-boundary BCs once in `PolarizationDofMapper` constructor instead of scanning all elements every Picard iteration.
+- **Safeguarded Slaved-Field Anderson Acceleration (`AndersonAccelerator.h`, `PhysicsManager.cpp`, `ConfigTypes.h`, `Datafile.cpp`)**:
+  - Added opt-in Type-II Anderson Acceleration (`[simulation] use_anderson`, `anderson_depth`, `anderson_beta`, `anderson_reg`, `anderson_max_jump`) with slaved-field extrapolation of `(ux, uy, phi)`, exact irreversibility projection ($0 \le v \le v_n$), trust-region and residual blow-up safeguards, and automatic reset upon stiffness refactorization.
+  - Kept `use_anderson = false` and `lazy_refactor_tol = 0.02` as defaults to preserve exact Algorithm 1 TDGL bifurcation paths on multi-well ferroelectric domain switching; enabling `use_anderson = true` further accelerates single-phase / brittle fracture (~24% faster with fewer non-convergences).
+- **Parallel MKL thread hygiene (`scripts/tools/run_abdollahi_2011_local.py`)**: Propagates `MKL_NUM_THREADS` alongside `OMP_NUM_THREADS` to prevent nested thread oversubscription across concurrent runs.
+
+### Verification & Equivalence vs v1.5.0
+- Expanded CTest suite to **17 suites (94/94 tests)** with `Test_Solvers_V16` (`test_anderson_accelerator.cpp`) testing `AndersonAccelerator`, `OpenMPDiagonalCGSolver`, `compute_element_rhs` equivalence, and v1.6 TOML parsing — 100% passing on both `CHOLMOD` and `MKL PARDISO`.
+- Re-validated all **8 full `200×200` (80,000-triangle) Abdollahi & Arias (2011) benchmarks** against `v1.5.0`:
+  - **0 failed solves** across 800 load steps; exact match on $t_{\text{init}}$, $t_{50\%}$, and surface energy curves (**MAE `0.0004% – 0.0183%`** across all 8 cases).
+  - Real full-run wall-clock speedup of **1.46× – 1.92×** (at 4 threads; **4.66×** vs pre-v1.5 `SimplicialLDLT`) and **3.27× per active cracking Picard iteration**.
+
 ## [1.5.0] - 2026-12-28
 
 ### Architecture & Features

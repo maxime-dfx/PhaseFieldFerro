@@ -52,7 +52,7 @@ public:
         if (type == "CG") {
             if (prec == "INCOMPLETE_CHOLESKY") return std::make_unique<CGSolver<Eigen::IncompleteCholesky<double>, ModuleTag>>(config.tolerance, config.max_iterations);
             if (prec == "ILUT") return std::make_unique<CGSolver<Eigen::IncompleteLUT<double>, ModuleTag>>(config.tolerance, config.max_iterations);
-            return std::make_unique<CGSolver<Eigen::DiagonalPreconditioner<double>, ModuleTag>>(config.tolerance, config.max_iterations);
+            return std::make_unique<OpenMPDiagonalCGSolver<ModuleTag>>(config.tolerance, config.max_iterations);
         }
 
         // --- Famille BiCGSTAB (Asymetrique / Indefini) ---

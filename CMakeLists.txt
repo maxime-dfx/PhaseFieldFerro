@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.15)
 project(PhaseFieldFerro 
-    VERSION 1.5.0 
+    VERSION 1.6.0 
     LANGUAGES CXX
 )
 
@@ -207,6 +207,7 @@ set(TEST_SOURCES
     core/Physics/tests/test_mechanics_equation.cpp
     core/Physics/tests/test_electrostatics_equation.cpp
     core/Physics/tests/test_fracture_equation.cpp
+    core/Physics/tests/test_anderson_accelerator.cpp
 )
 
 # ==============================================================================
@@ -250,25 +251,40 @@ target_compile_definitions(CoreLib PUBLIC
 )
 
 if(USE_PARDISO)
-    if(NOT DEFINED ENV{MKLROOT})
-        message(FATAL_ERROR "USE_PARDISO=ON mais MKLROOT n'est pas defini. (Faire 'module load mkl/latest' avant)")
+    if(DEFINED ENV{MKLROOT} AND EXISTS "$ENV{MKLROOT}/include/mkl.h")
+        set(MKL_INCLUDE_DIR "$ENV{MKLROOT}/include")
+        set(MKL_LIB_DIR "$ENV{MKLROOT}/lib/intel64")
+        message(STATUS "PARDISO active via MKLROOT = $ENV{MKLROOT}")
+        target_compile_definitions(CoreLib PUBLIC USE_PARDISO)
+        target_include_directories(CoreLib PUBLIC "${MKL_INCLUDE_DIR}")
+        target_link_directories(CoreLib PUBLIC "${MKL_LIB_DIR}")
+        target_link_libraries(CoreLib PUBLIC
+            mkl_intel_lp64
+            mkl_gnu_thread
+            mkl_core
+            gomp
+            pthread
+            m
+            dl
+        )
+    else()
+        find_path(MKL_INCLUDE_DIR NAMES mkl.h PATH_SUFFIXES mkl REQUIRED)
+        find_library(MKL_INTEL_LP64 NAMES mkl_intel_lp64 REQUIRED)
+        find_library(MKL_GNU_THREAD NAMES mkl_gnu_thread REQUIRED)
+        find_library(MKL_CORE NAMES mkl_core REQUIRED)
+        message(STATUS "PARDISO active via system MKL (${MKL_INCLUDE_DIR})")
+        target_compile_definitions(CoreLib PUBLIC USE_PARDISO)
+        target_include_directories(CoreLib PUBLIC "${MKL_INCLUDE_DIR}")
+        target_link_libraries(CoreLib PUBLIC
+            ${MKL_INTEL_LP64}
+            ${MKL_GNU_THREAD}
+            ${MKL_CORE}
+            gomp
+            pthread
+            m
+            dl
+        )
     endif()
-    set(MKLROOT "$ENV{MKLROOT}")
-    message(STATUS "PARDISO active - MKLROOT = ${MKLROOT}")
-
-    target_compile_definitions(CoreLib PUBLIC USE_PARDISO)
-    target_include_directories(CoreLib PUBLIC "${MKLROOT}/include")
-    target_link_directories(CoreLib PUBLIC "${MKLROOT}/lib/intel64")
-
-    target_link_libraries(CoreLib PUBLIC
-        mkl_intel_lp64
-        mkl_gnu_thread
-        mkl_core
-        gomp
-        pthread
-        m
-        dl
-    )
 endif()
 
 if(USE_PETSC)
@@ -376,6 +392,7 @@ add_test(NAME Test_Validation_Level1 COMMAND RunTests --filter "Validation Niv1"
 add_test(NAME Test_Validation_Level2 COMMAND RunTests --filter "Validation Niv2")
 add_test(NAME Test_Validation_Level3 COMMAND RunTests --filter "Validation Niv3")
 add_test(NAME Test_TimeManager COMMAND RunTests --filter TimeManager)
+add_test(NAME Test_Solvers_V16 COMMAND RunTests --filter "v1.6")
 
 # ==============================================================================
 # INSTALLATION & PACKAGING

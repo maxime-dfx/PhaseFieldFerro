@@ -43,6 +43,14 @@ struct SimulationConfig {
     double dt_growth_factor = 1.2;
     int growth_threshold_iters = 4;
     int max_cutbacks_per_step = 6;
+
+    // --- Optimisations numeriques v1.6 (Modified Picard & Anderson) ---
+    double lazy_refactor_tol = 0.02;
+    bool use_anderson = false;
+    int anderson_depth = 6;
+    double anderson_beta = 1.0;
+    double anderson_reg = 1e-10;
+    double anderson_max_jump = 0.25;
 };
 
 struct MeshConfig {

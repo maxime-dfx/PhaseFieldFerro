@@ -70,6 +70,17 @@ public:
         Eigen::Ref<Eigen::VectorXd> F_local,
         std::vector<int>& global_dofs) const = 0;
 
+    // Fast path for RHS-only assembly (when K_global is frozen in Modified Picard).
+    // Equations with expensive K_local (Mechanics, Electrostatics) override this to skip K_local.
+    virtual void compute_element_rhs(
+        const ElementContext& ctx,
+        const PhysicsState& state,
+        Eigen::Ref<Eigen::VectorXd> F_local,
+        std::vector<int>& global_dofs) const {
+        Eigen::MatrixXd K_dummy = Eigen::MatrixXd::Zero(16, 16);
+        compute_element_matrices(ctx, state, K_dummy, F_local, global_dofs);
+    }
+
     virtual bool needs_matrix_update(const PhysicsState& state) const {
         (void)state;
         return true;
@@ -102,6 +113,15 @@ public:
     virtual void restore_previous_state() = 0;
     virtual void update_history() = 0;
     virtual double calculate_error() const = 0;
+
+    // Optional hooks for fixed-point accelerators (e.g. Anderson Acceleration)
+    virtual Eigen::Index state_vector_size() const { return 0; }
+    virtual void pack_state_vector(Eigen::VectorXd& out, Eigen::Index offset) const {
+        (void)out; (void)offset;
+    }
+    virtual void unpack_state_vector(const Eigen::VectorXd& in, Eigen::Index offset) {
+        (void)in; (void)offset;
+    }
 };
 
 // =====================================================================
@@ -135,6 +155,12 @@ public:
     virtual void update_history() = 0;
     virtual bool is_matrix_stale(const PhysicsState& state) const = 0;
     virtual void force_next_matrix_update() = 0;
+    virtual bool was_matrix_updated_last_step() const = 0;
+
+    // Fixed-point state packing/unpacking (with physical projection) for Anderson Acceleration
+    virtual Eigen::Index state_vector_size() const = 0;
+    virtual void pack_state_vector(Eigen::VectorXd& out, Eigen::Index offset) const = 0;
+    virtual void unpack_state_vector(const Eigen::VectorXd& in, Eigen::Index offset) = 0;
 
     // Permet au PhysicsManager d'identifier le module.
     virtual std::string get_name() const = 0;
@@ -164,8 +190,10 @@ private:
     Eigen::SparseMatrix<double> m_K_global;
     Eigen::VectorXd m_F_global;
     std::vector<long> m_csr_mapping;
+    std::vector<long> m_diag_csr_indices;
     bool m_is_matrix_allocated = false;
     bool m_last_solve_failed = false;
+    bool m_last_step_updated_matrix = false;
     double m_cached_max_diag = 1.0;
 
 public:
@@ -203,6 +231,7 @@ public:
 
         bool eq_needs_update = m_equation.needs_matrix_update(state);
         bool needs_mat_update = is_first || eq_needs_update;
+        m_last_step_updated_matrix = needs_mat_update;
 
         // Appel fortement optimise : SystemAssembler assemble K et F si needs_mat_update, sinon F uniquement
         SystemAssembler::assemble(
@@ -211,7 +240,8 @@ public:
             m_equation, active_bcs, state,
             m_mesh,
             needs_mat_update,
-            &m_cached_max_diag
+            &m_cached_max_diag,
+            &m_diag_csr_indices
         );
 
         m_equation.clear_step();
@@ -267,6 +297,14 @@ public:
     void update_history() override { m_mapper.update_history(); }
     bool is_matrix_stale(const PhysicsState& state) const override { return m_equation.is_matrix_stale(state); }
     void force_next_matrix_update() override { m_equation.force_next_matrix_update(); }
+    bool was_matrix_updated_last_step() const override { return m_last_step_updated_matrix; }
+    Eigen::Index state_vector_size() const override { return m_mapper.state_vector_size(); }
+    void pack_state_vector(Eigen::VectorXd& out, Eigen::Index offset) const override {
+        m_mapper.pack_state_vector(out, offset);
+    }
+    void unpack_state_vector(const Eigen::VectorXd& in, Eigen::Index offset) override {
+        m_mapper.unpack_state_vector(in, offset);
+    }
     double calculate_error() const override { return m_mapper.calculate_error(); }
     std::string get_name() const override { return m_name; }
 

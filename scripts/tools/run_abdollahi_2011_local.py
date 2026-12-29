@@ -133,6 +133,7 @@ def run_one(args_tuple):
 
     env = os.environ.copy()
     env["OMP_NUM_THREADS"] = str(omp_threads)
+    env["MKL_NUM_THREADS"] = str(omp_threads)
     env["OPENBLAS_NUM_THREADS"] = "1"
 
     t0 = time.perf_counter()

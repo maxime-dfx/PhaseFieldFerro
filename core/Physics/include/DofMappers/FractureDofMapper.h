@@ -88,4 +88,23 @@ public:
     void restore_previous_state() override { m_v.restore_state(); }
     void update_history() override { m_v.update_history(); }
     double calculate_error() const override { return (m_v.current - m_v.prev_iter).cwiseAbs().maxCoeff(); }
+
+    Eigen::Index state_vector_size() const override {
+        return m_v.current.size();
+    }
+
+    void pack_state_vector(Eigen::VectorXd& out, Eigen::Index offset) const override {
+        out.segment(offset, m_v.current.size()) = m_v.current;
+    }
+
+    void unpack_state_vector(const Eigen::VectorXd& in, Eigen::Index offset) override {
+        const Eigen::Index n = m_v.current.size();
+        for (Eigen::Index i = 0; i < n; ++i) {
+            if (m_v.n(i) <= m_alpha) {
+                m_v.current(i) = 0.0;
+            } else {
+                m_v.current(i) = std::clamp(in(offset + i), 0.0, m_v.n(i));
+            }
+        }
+    }
 };

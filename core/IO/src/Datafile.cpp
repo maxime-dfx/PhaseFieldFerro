@@ -60,6 +60,14 @@ void Datafile::parse_simulation(const toml::table& config) {
     simulation.dt_growth_factor = get_val<double>(config, "simulation", "dt_growth_factor", 1.2);
     simulation.growth_threshold_iters = get_val<int>(config, "simulation", "growth_threshold_iters", 4);
     simulation.max_cutbacks_per_step = get_val<int>(config, "simulation", "max_cutbacks_per_step", 6);
+
+    // --- Optimisations numeriques v1.6 (Modified Picard & Anderson) ---
+    simulation.lazy_refactor_tol = get_val<double>(config, "simulation", "lazy_refactor_tol", 0.02);
+    simulation.use_anderson = get_val<bool>(config, "simulation", "use_anderson", false);
+    simulation.anderson_depth = get_val<int>(config, "simulation", "anderson_depth", 6);
+    simulation.anderson_beta = get_val<double>(config, "simulation", "anderson_beta", 1.0);
+    simulation.anderson_reg = get_val<double>(config, "simulation", "anderson_reg", 1e-10);
+    simulation.anderson_max_jump = get_val<double>(config, "simulation", "anderson_max_jump", 0.25);
 }
 
 void Datafile::parse_mesh(const toml::table& config) {

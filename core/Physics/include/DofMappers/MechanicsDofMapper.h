@@ -45,4 +45,18 @@ public:
     void restore_previous_state() override { m_ux.restore_state(); m_uy.restore_state(); }
     void update_history() override { m_ux.update_history(); m_uy.update_history(); }
     double calculate_error() const override { return 0.0; }
+
+    Eigen::Index state_vector_size() const override {
+        return m_ux.current.size() + m_uy.current.size();
+    }
+    void pack_state_vector(Eigen::VectorXd& out, Eigen::Index offset) const override {
+        const Eigen::Index n = m_ux.current.size();
+        out.segment(offset, n) = m_ux.current;
+        out.segment(offset + n, n) = m_uy.current;
+    }
+    void unpack_state_vector(const Eigen::VectorXd& in, Eigen::Index offset) override {
+        const Eigen::Index n = m_ux.current.size();
+        m_ux.current = in.segment(offset, n);
+        m_uy.current = in.segment(offset + n, n);
+    }
 };

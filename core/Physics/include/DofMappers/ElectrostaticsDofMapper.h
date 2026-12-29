@@ -36,4 +36,14 @@ public:
     void restore_previous_state() override { m_phi.restore_state(); }
     void update_history() override { m_phi.update_history(); }
     double calculate_error() const override { return 0.0; }
+
+    Eigen::Index state_vector_size() const override {
+        return m_phi.current.size();
+    }
+    void pack_state_vector(Eigen::VectorXd& out, Eigen::Index offset) const override {
+        out.segment(offset, m_phi.current.size()) = m_phi.current;
+    }
+    void unpack_state_vector(const Eigen::VectorXd& in, Eigen::Index offset) override {
+        m_phi.current = in.segment(offset, m_phi.current.size());
+    }
 };

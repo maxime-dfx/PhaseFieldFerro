@@ -59,8 +59,9 @@ public:
             return true;
         }
 
+        const double refactor_tol = state.config ? state.config->simulation.lazy_refactor_tol : 0.05;
         double max_diff = (*v - m_v_last).cwiseAbs().maxCoeff();
-        if (max_diff > 0.02) {
+        if (max_diff > refactor_tol) {
             m_updated_this_iter = true;
             m_v_last = *v;
             return true;
@@ -156,6 +157,55 @@ public:
             auto grad_N = grad_N_buffer.leftCols(num_n);
             K_local.topLeftCorner(num_n, num_n).noalias() += (eps_eff * dV) * (grad_N.transpose() * grad_N);
             F_local.head(num_n).noalias() += dV * (grad_N.transpose() * P_eff);
+        });
+    }
+
+    // Fast path for RHS-only assembly (skips grad_N^T * grad_N completely)
+    void compute_element_rhs(const ElementContext& ctx, const PhysicsState& state,
+                             Eigen::Ref<Eigen::VectorXd> F_local,
+                             std::vector<int>& global_dofs) const override
+    {
+        const MaterialModel& material = state.polycrystal
+            ? state.polycrystal->get_material(ctx.elem_idx, ctx.material_id, *state.materials_manager)
+            : state.materials_manager->get_material(ctx.material_id);
+
+        bool is_impermeable = (state.config->fracture.mode == CrackBCType::IMPERMEABLE);
+        const double eta_k = material.get_eta_k();
+
+        const Eigen::VectorXd* Px = m_has_cached_fields ? m_cached_Px_prev : (state.get_field("Px") ? state.get_field("Px") : state.get_field("Px_prev"));
+        const Eigen::VectorXd* Py = m_has_cached_fields ? m_cached_Py_prev : (state.get_field("Py") ? state.get_field("Py") : state.get_field("Py_prev"));
+        const Eigen::VectorXd* v  = m_has_cached_fields ? m_cached_v_prev  : state.get_field("v_prev");
+
+        int n_nodes = ctx.elem.get_num_nodes();
+        global_dofs.resize(n_nodes);
+        std::array<int, 8> geom_indices;
+        std::array<int, 8> p_dofs;
+
+        for (int i = 0; i < n_nodes; ++i) {
+            int idx = ctx.mesh.get_node_index(ctx.elem_idx, i);
+            geom_indices[i] = idx;
+            p_dofs[i] = state.p_dof_map ? state.p_dof_map->dof_for(ctx.elem_idx, i) : idx;
+            global_dofs[i] = idx;
+        }
+
+        Eigen::Matrix<double, 1, 8> N_buffer;
+        Eigen::Matrix<double, 2, 8> grad_N_buffer;
+
+        ElementIntegrator::integrate(ctx.elem, ctx.coords, N_buffer, grad_N_buffer, [&](int num_n, double dV, const GaussPoint2D& gp) {
+            (void)gp;
+            Eigen::Vector2d P_gp = Eigen::Vector2d::Zero();
+            double v_gp = 0.0;
+            for (int i = 0; i < num_n; ++i) {
+                const double Ni = N_buffer(i);
+                P_gp(0) += Ni * (Px ? (*Px)[p_dofs[i]] : 0.0);
+                P_gp(1) += Ni * (Py ? (*Py)[p_dofs[i]] : 0.0);
+                v_gp    += Ni * (v  ? (*v)[geom_indices[i]] : 0.0);
+            }
+
+            const Eigen::Vector2d P_eff = material.compute_effective_polarization(P_gp, v_gp, eta_k, is_impermeable) * dV;
+            for (int i = 0; i < num_n; ++i) {
+                F_local(i) += grad_N_buffer(0, i) * P_eff(0) + grad_N_buffer(1, i) * P_eff(1);
+            }
         });
     }
 };

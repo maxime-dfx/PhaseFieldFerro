@@ -24,6 +24,8 @@ private:
     FieldState m_px, m_py;
     double m_P0;
     double m_noise_fraction = 0.01;
+    std::vector<bool> m_cached_is_matrix;
+    std::vector<FlattenedBC> m_cached_bcs;
 
     bool element_is_ferroelectric(int e) const {
         if (m_gb_material_id != -1 && m_polycrystal.is_polarization_lock_element(e)) {
@@ -56,6 +58,12 @@ public:
           m_dof_map(mesh, pc), m_P0(config.material.P0) {
         int n = m_dof_map.num_p_dofs();
         m_px.resize_and_reset(n); m_py.resize_and_reset(n);
+        m_cached_is_matrix = compute_node_is_matrix();
+        for (int i = 0; i < n; ++i) {
+            if (!m_cached_is_matrix[i]) continue;
+            m_cached_bcs.push_back(FlattenedBC{2 * i, 0.0, true});
+            m_cached_bcs.push_back(FlattenedBC{2 * i + 1, 0.0, true});
+        }
     }
 
     void register_fields(PhysicsState& state) override {
@@ -68,14 +76,7 @@ public:
     int get_system_size() const override { return m_dof_map.num_p_dofs() * 2; }
 
     std::vector<FlattenedBC> get_bcs() const override {
-        std::vector<bool> is_matrix = compute_node_is_matrix();
-        std::vector<FlattenedBC> bcs;
-        for (int i = 0; i < m_dof_map.num_p_dofs(); ++i) {
-            if (!is_matrix[i]) continue;
-            bcs.push_back(FlattenedBC{2 * i, 0.0, true});
-            bcs.push_back(FlattenedBC{2 * i + 1, 0.0, true});
-        }
-        return bcs;
+        return m_cached_bcs;
     }
 
     Eigen::VectorXd build_guess_vector() const override {
@@ -135,5 +136,29 @@ public:
     void update_history() override { m_px.update_history(); m_py.update_history(); }
     double calculate_error() const override {
         return std::max((m_px.current - m_px.prev_iter).cwiseAbs().maxCoeff(), (m_py.current - m_py.prev_iter).cwiseAbs().maxCoeff());
+    }
+
+    Eigen::Index state_vector_size() const override {
+        return static_cast<Eigen::Index>(m_dof_map.num_p_dofs()) * 2;
+    }
+
+    void pack_state_vector(Eigen::VectorXd& out, Eigen::Index offset) const override {
+        const Eigen::Index n = m_px.current.size();
+        out.segment(offset, n) = m_px.current;
+        out.segment(offset + n, n) = m_py.current;
+    }
+
+    void unpack_state_vector(const Eigen::VectorXd& in, Eigen::Index offset) override {
+        const Eigen::Index n = m_px.current.size();
+        const double max_p = std::max(2.5, 2.5 * m_P0);
+        for (Eigen::Index i = 0; i < n; ++i) {
+            if (m_cached_is_matrix[static_cast<std::size_t>(i)]) {
+                m_px.current(i) = 0.0;
+                m_py.current(i) = 0.0;
+            } else {
+                m_px.current(i) = std::clamp(in(offset + i), -max_p, max_p);
+                m_py.current(i) = std::clamp(in(offset + n + i), -max_p, max_p);
+            }
+        }
     }
 };

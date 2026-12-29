@@ -20,7 +20,7 @@ template <typename ModuleTag>
 class DirectSolver : public ISolver {
 private:
 #ifdef USE_PARDISO
-    Eigen::PardisoLDLT<Eigen::SparseMatrix<double>> m_direct;
+    Eigen::PardisoLLT<Eigen::SparseMatrix<double>> m_direct;
 #elif defined(EIGEN_USE_CHOLMOD)
     Eigen::CholmodSupernodalLLT<Eigen::SparseMatrix<double>> m_direct;
 #else
@@ -31,20 +31,23 @@ private:
 public:
     DirectSolver() {
 #ifdef USE_PARDISO
-        Logger::info("Using Pardiso direct solver");
+        Logger::info("Using Intel MKL Pardiso LLT direct solver");
 
         // iparm[1] : fill-reducing ordering. 2 = METIS.
         m_direct.pardisoParameterArray()[1] = 2;
 
-        // iparm[23] : two-level factorization. Prerequis pour que le parallel
-        // solve (iparm[24]) ait un effet reel — sans ca MKL ignore iparm[24]
-        // silencieusement.
+        // iparm[7] : iterative refinement steps. 0 = direct SPD Cholesky solve
+        // (evite 2 passes supplementaires inutiles par solve sur matrice SPD).
+        m_direct.pardisoParameterArray()[7] = 0;
+
+        // iparm[23] : two-level parallel factorization. Prerequis pour que le
+        // parallel solve (iparm[24]) ait un effet reel.
         m_direct.pardisoParameterArray()[23] = 1;
 
         // iparm[24] : active le solve forward/backward parallele.
         m_direct.pardisoParameterArray()[24] = 1;
 
-        // iparm[26] (msglvl) : desactive par defaut (mettre a 1 uniquement pour debug).
+        // iparm[26] (matrix checker) : desactive par defaut.
         m_direct.pardisoParameterArray()[26] = 0;
 #elif defined(EIGEN_USE_CHOLMOD)
         Logger::info("Using CHOLMOD Supernodal LLT direct solver");
